@@ -11,6 +11,7 @@
     "fixtures": "node test/make-fixtures.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
     "@genie/profile": "*",
     "preact": "latest"
   },

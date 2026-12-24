@@ -25,7 +25,7 @@ await page.goto(`chrome-extension://${id}/src/panel/index.html`);
 await page.fill('input[type=email]', 'operator@example.com');
 await page.fill('input[type=password]', 'x');
 await page.click('button:has-text("Sign in")');
-await page.waitForSelector('text=Passport images');
+await page.waitForSelector('text=Passport pages');
 // 1x1 PNG
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const inputs = await page.$$('input[type=file]');
@@ -34,24 +34,24 @@ await page.waitForSelector('.drop.has');
 await (await page.$$('input[type=file]'))[1].setInputFiles({ name: 'last.png', mimeType: 'image/png', buffer: png });
 await page.waitForFunction(() => document.querySelectorAll('.drop.has').length === 2);
 // HEIC rejected
-await page.click('button:has-text("Extract details")');
-await page.waitForSelector('text=Check details');
+await page.click('button:has-text("Read passport")');
+await page.waitForSelector('text=Passport details');
 await page.screenshot({ path: `${shots}/panel-review.png`, fullPage: true });
-const flaggedBefore = await page.locator('.pill.flagged').count();
+const flaggedBefore = await page.locator('.chip-bad').count();
 await page.click('button:has-text("Use last given name")');
-const surname = await page.locator('.field:has(label:text-is("Surname")) input').inputValue();
+const surname = await page.locator('.list input[aria-label="Surname"]').inputValue();
 await page.fill('input[placeholder="name@example.com"]', 'rahul.test@example.com'); await page.locator('input[placeholder="name@example.com"]').blur();
 await page.fill('input[placeholder="9876543210"]', '98765 43210'); await page.locator('input[placeholder="9876543210"]').blur();
 const stored = await page.evaluate(() => chrome.storage.session.get('applicant'));
 await page.reload(); // panel close/reopen or portal refresh must keep the applicant
-await page.waitForSelector('text=Check details');
-const afterReload = await page.locator('.applicant').innerText();
+await page.waitForSelector('text=Passport details');
+const afterReload = await page.locator('.hero').innerText();
 await page.screenshot({ path: `${shots}/panel-after-edits.png`, fullPage: true });
 page.once('dialog', (d) => d.accept());
 await page.click('button:has-text("New applicant")');
-await page.waitForSelector('text=Passport images');
+await page.waitForSelector('text=Passport pages');
 const cleared = await page.evaluate(() => chrome.storage.session.get('applicant'));
-console.log(JSON.stringify({ extractCalls, flaggedBefore, flaggedAfter: await page.locator('.pill.flagged').count(), surname,
+console.log(JSON.stringify({ extractCalls, flaggedBefore, flaggedAfter: await page.locator('.chip-bad').count(), surname,
   storedPhone: stored.applicant?.extra.phone, storedImagesAreJpeg: stored.applicant?.images.front?.startsWith('data:image/jpeg'),
   afterReload, clearedImages: cleared.applicant?.images, errors }, null, 1));
 await ctx.close();
