@@ -1,0 +1,22 @@
+{
+  "name": "genie",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Genie by Galamane: passport extraction and visa portal autofill",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @genie/extension",
+    "test": "vitest run",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "prototype": "node -e \"require('child_process').exec((process.platform==='win32'?'start \\\"\\\" ':'open ')+'prototypes/side-panel/index.html')\"",
+    "smoke": "npm run smoke -w @genie/extension"
+  },
+  "devDependencies": {
+    "typescript": "latest",
+    "vitest": "latest"
+  }
+}

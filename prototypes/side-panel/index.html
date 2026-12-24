@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<!--
+  PROTOTYPE — throwaway. Not production code.
+  Question: how does the Genie side panel work end-to-end on the Oman eVisa portal,
+  and which panel layout should we build?
+  Three variants of the side panel, switchable via ?variant=A|B|C (or ← → keys / bottom bar),
+  next to a mock of portal steps 1–2 using the REAL field ids from the client's saved HTML.
+  Fake data only. No backend, no Gemini: extraction is simulated with scenarios.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PROTOTYPE — Genie side panel</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.4 system-ui, Segoe UI, sans-serif; background: #d9dde3; height: 100vh; display: flex; flex-direction: column; }
+  .chrome-bar { background: #dee1e6; padding: 6px 10px; display: flex; gap: 8px; align-items: center; border-bottom: 1px solid #c4c7cc; }
+  .chrome-bar .url { flex: 1; background: #fff; border-radius: 14px; padding: 4px 12px; color: #333; }
+  .chrome-bar .ext { width: 24px; height: 24px; border-radius: 6px; background: #5b3df5; color: #fff; display: grid; place-items: center; font-weight: 700; cursor: pointer; }
+  .main { flex: 1; display: flex; min-height: 0; }
+
+  /* ---------- mock portal ---------- */
+  .portal { flex: 1; overflow: auto; background: #fff; font-family: Arial, sans-serif; font-size: 12px; }
+  .portal .hdr { background: #0d3f73; color: #fff; padding: 10px 16px; font-weight: bold; }
+  .portal .crumbs { display: flex; gap: 2px; padding: 8px 16px; flex-wrap: wrap; }
+  .portal .crumbs span { background: #4a74b8; color: #fff; padding: 4px 12px; font-size: 11px; clip-path: polygon(0 0, 92% 0, 100% 50%, 92% 100%, 0 100%, 8% 50%); }
+  .portal .crumbs span.nactive { background: #33c3f0; }
+  .portal .visa { display: flex; justify-content: space-between; padding: 0 16px 6px; font-weight: bold; }
+  .portal fieldset { margin: 10px 16px; border: 1px solid #ccc; border-radius: 4px; padding: 10px; }
+  .portal legend { font-weight: bold; font-size: 11px; }
+  .portal .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
+  .portal .fg { display: grid; grid-template-columns: 170px 1fr; border: 1px solid #b9c9de; }
+  .portal .fg label { background: #e6f2fc; padding: 6px; }
+  .portal .fg label .req { color: red; }
+  .portal .fg > div { padding: 3px; }
+  .portal input[type=text], .portal select { width: 100%; padding: 4px; border: 1px solid #aaa; font-size: 12px; transition: box-shadow .3s, background .3s; }
+  .portal .filled { box-shadow: 0 0 0 2px #22c55e; background: #f0fdf4; }
+  .portal .phone { display: flex; gap: 4px; } .portal .phone select { width: 90px; }
+  .portal .buttons { padding: 10px 16px 30px; display: flex; gap: 6px; }
+  .portal .buttons button { padding: 5px 14px; }
+  .portal .stepnote { margin: 8px 16px; padding: 6px 10px; background: #fff8db; border: 1px dashed #d4b106; font-size: 11px; }
+
+  /* ---------- side panel shell ---------- */
+  .panel { width: 390px; background: #fff; border-left: 1px solid #c4c7cc; display: flex; flex-direction: column; min-height: 0; }
+  .panel-head { padding: 8px 12px; border-bottom: 1px solid #eee; display: flex; align-items: center; gap: 8px; }
+  .panel-head .logo { width: 22px; height: 22px; border-radius: 6px; background: #5b3df5; color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 12px; }
+  .panel-head .who { margin-left: auto; color: #666; font-size: 11px; text-align: right; }
+  .panel-body { flex: 1; overflow: auto; }
+  .state { border-top: 2px dashed #f59e0b; background: #fffbeb; font: 11px/1.3 ui-monospace, Consolas, monospace; max-height: 30%; overflow: auto; }
+  .state summary { padding: 4px 8px; cursor: pointer; font-family: system-ui; font-weight: 600; color: #92400e; }
+  .state pre { margin: 0; padding: 0 8px 8px; white-space: pre-wrap; }
+
+  /* shared bits */
+  .btn { border: 1px solid #c9cdd4; background: #fff; border-radius: 6px; padding: 6px 10px; cursor: pointer; font: inherit; }
+  .btn.primary { background: #5b3df5; border-color: #5b3df5; color: #fff; font-weight: 600; }
+  .btn.primary:disabled { background: #c4b9fb; border-color: #c4b9fb; cursor: not-allowed; }
+  .btn.small { padding: 2px 7px; font-size: 11px; }
+  .btn.danger { color: #b91c1c; }
+  .field { width: 100%; padding: 6px 8px; border: 1px solid #c9cdd4; border-radius: 6px; font: inherit; }
+  .muted { color: #6b7280; font-size: 11px; }
+  .pill { display: inline-block; font-size: 10px; padding: 1px 6px; border-radius: 9px; font-weight: 600; }
+  .pill.verified { background: #dcfce7; color: #166534; } .pill.review { background: #fef9c3; color: #854d0e; }
+  .pill.flagged { background: #fee2e2; color: #991b1b; } .pill.ok { background: #e0e7ff; color: #3730a3; }
+  .drop { border: 2px dashed #c9cdd4; border-radius: 8px; padding: 10px; text-align: center; cursor: pointer; position: relative; min-height: 86px; display: grid; place-items: center; }
+  .drop.has { border-style: solid; border-color: #22c55e; }
+  .drop img { max-width: 100%; max-height: 70px; }
+  .drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .blockers { background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; padding: 6px 8px; font-size: 11px; color: #991b1b; }
+  .results li { list-style: none; padding: 2px 0; } .results { padding: 0; margin: 4px 0; }
+  .applicant-bar { background: #f5f3ff; padding: 6px 12px; font-size: 11px; border-bottom: 1px solid #ede9fe; display: flex; justify-content: space-between; align-items: center; }
+
+  /* ---------- prototype switcher (not part of design) ---------- */
+  .proto-switch { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); background: #111; color: #fff; border-radius: 999px; padding: 6px 8px; display: flex; gap: 10px; align-items: center; box-shadow: 0 6px 24px rgba(0,0,0,.35); z-index: 99; font-size: 12px; }
+  .proto-switch button { background: #333; color: #fff; border: 0; border-radius: 50%; width: 26px; height: 26px; cursor: pointer; }
+  .proto-switch select { background: #333; color: #fff; border: 0; border-radius: 6px; padding: 3px; }
+</style>
+</head>
+<body>
+<div class="chrome-bar">
+  <span>◀ ▶ <span data-action="reload-portal" title="Simulate refreshing the portal tab (the side panel keeps its data)" style="cursor:pointer">⟳</span></span>
+  <div class="url">🔒 evisa.rop.gov.om/eVisaSponsoredUnsponsored/<span id="urlPath">passportDetails</span></div>
+  <div class="ext" title="Genie (click to toggle side panel)" data-action="toggle-panel">G</div>
+</div>
+<div class="main">
+  <div class="portal" id="portal"></div>
+  <aside class="panel" id="panel">
+    <div class="panel-head"><div class="logo">G</div><b>Genie</b><span class="muted">· Oman eVisa</span><div class="who" id="who"></div></div>
+    <div id="appbar"></div>
+    <div class="panel-body" id="panelBody"></div>
+    <details class="state"><summary>PROTOTYPE state (what the panel holds)</summary><pre id="stateDump"></pre></details>
+  </aside>
+</div>
+
+<div class="proto-switch">
+  <button data-proto="prev">←</button>
+  <span id="variantLabel"></span>
+  <button data-proto="next">→</button>
+  <span style="opacity:.6">| scenario</span>
+  <select id="scenario">
+    <option value="clean">Clean passport</option>
+    <option value="noSurname">Empty surname</option>
+    <option value="expirySoon">Expiry &lt; 6 months</option>
+    <option value="mrzMismatch">MRZ check digit fail</option>
+    <option value="married">Spouse on last page</option>
+  </select>
+</div>
+
+<script>
+/* =================== fake data / "backend" =================== */
+const TODAY = new Date('2026-12-24');
+const COUNTRIES = [['IND','INDIA'],['OMN','OMAN'],['ARE','UNITED ARAB EMIRATES'],['PAK','PAKISTAN'],['BGD','BANGLADESH'],['LKA','SRI LANKA'],['NPL','NEPAL'],['PHL','PHILIPPINES'],['GBR','UNITED KINGDOM']];
+const countryOpt = ([iso, name]) => `<option value='${JSON.stringify({countryNameEng:name,countryNameArb:"",countryISO3:iso})}'>${name}</option>`;
+const countryName = iso => (COUNTRIES.find(c => c[0] === iso) || [iso, iso])[1];
+
+function fakeExtract(scenario) {
+  const p = {
+    surname: 'NAIR', givenNames: 'RAHUL KRISHNAN', sex: 'M', dateOfBirth: '1994-03-12',
+    placeOfBirth: 'KOCHI, KERALA', countryOfBirth: 'IND', nationality: 'IND', passportNumber: 'Z4821937',
+    passportType: 'P', issuingCountry: 'IND', dateOfIssue: '2019-06-20', dateOfExpiry: '2029-06-19',
+    placeOfIssue: 'COCHIN', motherName: 'LATHA NAIR', fatherName: 'KRISHNAN NAIR', spouseName: null,
+  };
+  const v = (reason) => ({ status: 'verified', reason });
+  const r = (reason) => ({ status: 'review', reason });
+  const f = (reason) => ({ status: 'flagged', reason });
+  const st = {
+    surname: v('MRZ name matches'), givenNames: v('MRZ name matches'), sex: v('MRZ'), dateOfBirth: v('MRZ check digit ✓'),
+    nationality: v('MRZ'), passportNumber: v('MRZ check digit ✓'), passportType: v('MRZ'), issuingCountry: v('MRZ'),
+    dateOfExpiry: v('MRZ check digit ✓'), placeOfBirth: r('Printed page only'), countryOfBirth: r('Inferred from place of birth'),
+    dateOfIssue: r('Printed page only'), placeOfIssue: r('Printed page only'), motherName: r('Last page only'),
+    fatherName: r('Last page only'), spouseName: r('Last page only'),
+  };
+  if (scenario === 'noSurname') { p.surname = null; p.givenNames = 'RAHUL KRISHNAN NAIR'; st.surname = f('Surname empty on passport — choose Family Name'); }
+  if (scenario === 'expirySoon') { p.dateOfExpiry = '2027-04-10'; st.dateOfExpiry = f('Expires in < 6 months (Oman requires 6 months)'); }
+  if (scenario === 'mrzMismatch') { st.passportNumber = f('Printed Z4821937 ≠ MRZ Z4821987 (check digit fails)'); }
+  if (scenario === 'married') { p.spouseName = 'ANJALI NAIR'; }
+  p.maritalStatus = p.spouseName ? 'Married' : 'Single';
+  st.maritalStatus = r(p.spouseName ? 'Spouse name on last page' : 'No spouse name on last page');
+  return { profile: p, status: st };
+}
+
+/* =================== Oman adapter (portal-specific) =================== */
+const ddmmyyyy = iso => iso ? iso.split('-').reverse().join('-') : '';
+const toIso = d => /^\d{2}-\d{2}-\d{4}$/.test(d) ? d.split('-').reverse().join('-') : d;
+const ADAPTER = {
+  detectStep: () => document.querySelector('#portal .crumbs .nactive')?.dataset.step,
+  steps: {
+    1: { title: 'Travel Document Details', fields: [
+      { id: 'nationalityDataGson', key: 'nationality', type: 'country' },
+      { id: 'issuingStateDataGson', key: 'issuingCountry', type: 'country' },
+      { id: 'passportNo', key: 'passportNumber' },
+      { id: 'travelDocDataGson', key: 'passportType', type: 'doctype' },
+      { id: 'issueDate', key: 'dateOfIssue', type: 'date' },
+      { id: 'expiryDate', key: 'dateOfExpiry', type: 'date' },
+      { id: 'placeOfIssue', key: 'placeOfIssue' },
+      { id: 'givenName', key: 'givenNames' },
+      { id: 'familyName', key: 'surname' },
+      { id: 'gender', key: 'sex', type: 'sex' },
+      { id: 'dateOfBirth', key: 'dateOfBirth', type: 'date' },
+      { id: 'countryOfBirthDataGson', key: 'countryOfBirth', type: 'country' },
+      { id: 'placeOFBirth', key: 'placeOfBirth' },
+    ]},
+    2: { title: 'Additional Details', fields: [
+      { id: 'motherFirstName', key: 'motherName' },
+      { id: 'maritalStatus', key: 'maritalStatus', type: 'text-option' },
+      { id: 'applicantApplyingCountryDataGson', key: '@applying', type: 'country' },
+      { id: 'applicantLastDepCountryDataGson', key: '@lastDest', type: 'country' },
+      { id: 'applicantEmail', key: '@email' },
+      { id: 'phoneCode', key: '@phoneCode', type: 'text-option' },
+      { id: 'phoneNumber', key: '@phone' },
+      { id: 'applicantCurrentResidenceCountry', key: '@residence', type: 'country' },
+    ]},
+  },
+};
+
+/* =================== panel state =================== */
+const S = {
+  screen: 'login',            // used by wizard variant A
+  auth: null,                 // { email, org }
+  images: { front: null, last: null },
+  extracting: false,
+  profile: null, status: null, confirmed: {},
+  extra: { email: '', phone: '', phoneCode: '+91' },
+  defaults: { applying: 'OMN', lastDest: 'OMN', residence: 'IND' },
+  fill: { running: false, step: null, results: [] },
+  tab: '1',                   // used by variant C
+};
+const scenarioSel = document.getElementById('scenario');
+
+function valueFor(key) {
+  if (key.startsWith('@')) { const k = key.slice(1); return S.extra[k] ?? S.defaults[k] ?? ''; }
+  return S.profile?.[key] ?? '';
+}
+function fieldStatus(key) {
+  if (!S.status?.[key]) return null;
+  const s = S.status[key];
+  if (s.status === 'flagged' && S.confirmed[key]) return { status: 'ok', reason: 'Confirmed by operator' };
+  return s;
+}
+function blockers(step) {
+  const b = [];
+  if (!S.profile) return ['Extract a passport first'];
+  for (const [k, s] of Object.entries(S.status)) if (s.status === 'flagged' && !S.confirmed[k]) b.push(`${LABEL[k]}: ${s.reason}`);
+  if (step === '2' || step === undefined) {
+    if (!/^\S+@\S+\.\S+$/.test(S.extra.email)) b.push('Email: required, valid format');
+    if (!/^\d{7,12}$/.test(S.extra.phone)) b.push('Phone: required, 7–12 digits');
+    if (!S.profile.motherName) b.push("Mother's name: required");
+  }
+  if (step === '1' && !S.profile.surname) { /* flagged already covers it */ }
+  return b;
+}
+const LABEL = { surname: 'Surname', givenNames: 'Given names', sex: 'Sex', dateOfBirth: 'Date of birth', placeOfBirth: 'Place of birth',
+  countryOfBirth: 'Country of birth', nationality: 'Nationality', passportNumber: 'Passport no.', passportType: 'Type',
+  issuingCountry: 'Issuing country', dateOfIssue: 'Issue date', dateOfExpiry: 'Expiry date', placeOfIssue: 'Place of issue',
+  motherName: "Mother's name", fatherName: "Father's name", spouseName: 'Spouse', maritalStatus: 'Marital status' };
+const GROUPS = {
+  'Passport': ['passportNumber', 'passportType', 'issuingCountry', 'nationality', 'dateOfIssue', 'dateOfExpiry', 'placeOfIssue'],
+  'Applicant': ['surname', 'givenNames', 'sex', 'dateOfBirth', 'placeOfBirth', 'countryOfBirth'],
+  'Last page': ['motherName', 'fatherName', 'spouseName', 'maritalStatus'],
+};
+const STEP_KEYS = { '1': ['passportNumber','passportType','issuingCountry','nationality','dateOfIssue','dateOfExpiry','placeOfIssue','surname','givenNames','sex','dateOfBirth','countryOfBirth','placeOfBirth'],
+                    '2': ['motherName','maritalStatus','spouseName'] };
+
+/* =================== actions =================== */
+async function extract() {
+  S.extracting = true; render();
+  await sleep(1400); // pretend: compress → POST /api/extract → Gemini → MRZ check
+  const { profile, status } = fakeExtract(scenarioSel.value);
+  Object.assign(S, { profile, status, confirmed: {}, extracting: false, screen: 'review' });
+  render();
+}
+function displayValue(key) {
+  const v = S.profile?.[key];
+  if (v == null) return '';
+  if (/date/i.test(key)) return ddmmyyyy(v);
+  return v;
+}
+function setProfile(key, raw) {
+  let v = raw.trim().toUpperCase();
+  if (/date/i.test(key)) v = toIso(raw.trim());
+  if (key === 'maritalStatus') v = raw;
+  S.profile[key] = v || null;
+  if (S.status[key]) S.status[key] = { status: 'ok', reason: 'Edited by operator' };
+}
+async function fillStep(step) {
+  const def = ADAPTER.steps[step];
+  if (!def || ADAPTER.detectStep() !== step) { alert(`Portal is not on step ${step}`); return; }
+  S.fill = { running: true, step, results: [] }; render();
+  const gen = portalGen;
+  for (const f of def.fields) {
+    if (!S.fill.running) break;
+    if (gen !== portalGen) { // portal page reloaded mid-fill: stop, report, let operator re-run
+      S.fill.results.push({ label: 'Page reloaded', ok: false, msg: 'stopped, remaining fields not filled. Press Fill again (safe: it overwrites).' });
+      break;
+    }
+    const el = document.getElementById(f.id);
+    const val = valueFor(f.key);
+    let res;
+    if (!el) res = { id: f.id, ok: false, msg: 'field not found' };
+    else if (val === '' || val == null) res = { id: f.id, ok: false, msg: 'no value — left empty' };
+    else res = setPortalField(el, f, val);
+    S.fill.results.push({ label: portalLabel(f.id), ...res });
+    render(); await sleep(140);
+  }
+  S.fill.running = false; render();
+}
+function setPortalField(el, f, val) {
+  let ok = true, msg = '';
+  if (el.tagName === 'SELECT') {
+    const opts = [...el.options];
+    let match;
+    if (f.type === 'country') match = opts.find(o => { try { return JSON.parse(o.value).countryISO3 === val; } catch { return false; } });
+    else if (f.type === 'sex') match = opts.find(o => o.value === ({ M: 'Male', F: 'Female' }[val]));
+    else if (f.type === 'doctype') match = opts.find(o => { try { return JSON.parse(o.value).code === val; } catch { return false; } });
+    else match = opts.find(o => o.value === val || o.text === val);
+    if (!match) return { id: f.id, ok: false, msg: `no option for "${val}"` };
+    el.value = match.value; msg = match.text;
+  } else {
+    el.value = f.type === 'date' ? ddmmyyyy(val) : val; msg = el.value;
+  }
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+  el.classList.add('filled'); el.scrollIntoView({ block: 'nearest' });
+  return { id: f.id, ok, msg };
+}
+const portalLabel = id => document.querySelector(`label[for="${id}"]`)?.textContent.replace('*', '').trim() || id;
+function newApplicant() {
+  Object.assign(S, { images: { front: null, last: null }, profile: null, status: null, confirmed: {}, extra: { email: '', phone: '', phoneCode: '+91' }, fill: { running: false, step: null, results: [] }, screen: 'upload' });
+  document.querySelectorAll('#portal .filled').forEach(e => e.classList.remove('filled'));
+  render();
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* =================== shared render pieces =================== */
+const pill = s => s ? `<span class="pill ${s.status}" title="${s.reason}">${{ verified: '✓ verified', review: '● review', flagged: '✕ flagged', ok: '✓ ok' }[s.status]}</span>` : '';
+function fieldRow(key, compact) {
+  const s = fieldStatus(key);
+  const input = key === 'maritalStatus'
+    ? `<select class="field" data-edit="${key}">${['Single', 'Married'].map(o => `<option ${S.profile[key] === o ? 'selected' : ''}>${o}</option>`).join('')}</select>`
+    : `<input class="field" data-edit="${key}" value="${displayValue(key)}" placeholder="${/date/i.test(key) ? 'DD-MM-YYYY' : '—'}">`;
+  const flaggedExtras = s?.status === 'flagged' ? `
+     <div style="margin-top:3px;display:flex;gap:4px;flex-wrap:wrap">
+       ${key === 'surname' ? `<button class="btn small" data-act="surname-last">Use last given name</button><button class="btn small" data-act="surname-repeat">Repeat given names</button>` : ''}
+       <button class="btn small" data-confirm="${key}">Confirm as is</button></div>
+     <div class="muted" style="color:#991b1b">${s.reason}</div>` : (!compact && s ? `<div class="muted">${s.reason}</div>` : '');
+  return `<div style="margin-bottom:${compact ? 5 : 8}px">
+    <div style="display:flex;justify-content:space-between"><label class="muted">${LABEL[key]}</label>${pill(s)}</div>
+    ${input}${flaggedExtras}</div>`;
+}
+function uploadBlock() {
+  const zone = (k, t) => `<label class="drop ${S.images[k] ? 'has' : ''}">
+      ${S.images[k] ? `<img src="${S.images[k]}">` : `<div><b>${t}</b><div class="muted">drop · browse · Ctrl+V<br>JPG / PNG / WebP</div></div>`}
+      <input type="file" accept="image/jpeg,image/png,image/webp" data-upload="${k}"></label>`;
+  return `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${zone('front', 'Front page')}${zone('last', 'Last page')}</div>
+    <div style="display:flex;gap:6px;margin-top:8px">
+      <button class="btn small" data-act="sample">Use sample images</button>
+      ${S.images.front && S.images.last ? `<button class="btn small" data-act="swap">⇄ Swap pages</button>` : ''}
+    </div>
+    <button class="btn primary" style="width:100%;margin-top:10px" data-act="extract" ${!(S.images.front && S.images.last) || S.extracting ? 'disabled' : ''}>
+      ${S.extracting ? 'Extracting… (compress → Gemini → MRZ check)' : 'Extract details'}</button>`;
+}
+function extraBlock() {
+  return `<div style="margin-bottom:8px"><label class="muted">Applicant email *</label><input class="field" data-extra="email" value="${S.extra.email}" placeholder="name@example.com"></div>
+    <div style="margin-bottom:8px"><label class="muted">Applicant phone *</label><div style="display:flex;gap:4px">
+      <select class="field" style="width:80px" data-extra="phoneCode">${['+91', '+968'].map(c => `<option ${S.extra.phoneCode === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
+      <input class="field" data-extra="phone" value="${S.extra.phone}" placeholder="9876543210"></div></div>`;
+}
+function defaultsBlock() {
+  const sel = (k, t) => `<div style="margin-bottom:6px"><label class="muted">${t}</label><select class="field" data-default="${k}">${COUNTRIES.map(([i, n]) => `<option value="${i}" ${S.defaults[k] === i ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`;
+  return sel('applying', 'Visa applying country') + sel('lastDest', 'Last destination') + sel('residence', 'Current residence');
+}
+function fillBlock(step) {
+  const detected = ADAPTER.detectStep();
+  const def = ADAPTER.steps[step];
+  const b = blockers(step);
+  const onPage = detected === step;
+  const res = S.fill.step === step ? S.fill.results : [];
+  return `${b.length ? `<div class="blockers"><b>Fix before filling:</b><br>${b.map(x => '• ' + x).join('<br>')}</div>` : ''}
+    ${!onPage ? `<div class="muted" style="margin:6px 0">Portal is on step ${detected}. Open “${def.title}” on the portal to fill it.</div>` : ''}
+    <div style="display:flex;gap:6px;margin-top:8px">
+      <button class="btn primary" style="flex:1" data-fill="${step}" ${b.length || !onPage || S.fill.running ? 'disabled' : ''}>
+        ${S.fill.running && S.fill.step === step ? 'Filling…' : `Fill: ${def.title}`}</button>
+      ${S.fill.running ? `<button class="btn danger" data-act="stop">Stop</button>` : ''}
+    </div>
+    <div class="muted" style="margin-top:4px">Genie never clicks Next — check the page, then press Next yourself.</div>
+    ${res.length ? `<ul class="results">${res.map(r => `<li>${r.ok ? '✅' : '⚠️'} <b>${r.label}</b> <span class="muted">${r.msg}</span></li>`).join('')}</ul>` : ''}`;
+}
+function loginBlock() {
+  return `<div style="padding:24px 16px">
+    <h3 style="margin:0 0 4px">Sign in to Genie</h3><div class="muted" style="margin-bottom:14px">Galamane · your agency account</div>
+    <input class="field" style="margin-bottom:8px" value="operator@agency.example" id="loginEmail">
+    <input class="field" style="margin-bottom:12px" type="password" value="secret123">
+    <button class="btn primary" style="width:100%" data-act="login">Sign in</button>
+    <div class="muted" style="margin-top:10px"><a href="#" onclick="return false">Forgot password?</a> (Dec 28)</div></div>`;
+}
+
+/* =================== VARIANT A — Wizard (one screen at a time) =================== */
+function VariantA() {
+  if (!S.auth) return loginBlock();
+  const steps = ['upload', 'review', 'fill'];
+  const nav = `<div style="display:flex;border-bottom:1px solid #eee">${steps.map((s, i) => `<div data-screen="${s}" style="flex:1;text-align:center;padding:8px;cursor:pointer;${S.screen === s ? 'border-bottom:2px solid #5b3df5;font-weight:600' : 'color:#888'}">${i + 1}. ${s[0].toUpperCase() + s.slice(1)}</div>`).join('')}</div>`;
+  let body = '';
+  if (S.screen === 'upload') body = uploadBlock();
+  if (S.screen === 'review') body = !S.profile ? '<div class="muted">Extract first.</div>' :
+    Object.entries(GROUPS).map(([g, keys]) => `<h4 style="margin:10px 0 6px">${g}</h4>${keys.map(k => fieldRow(k)).join('')}`).join('') +
+    `<h4 style="margin:10px 0 6px">Contact (not on passport)</h4>${extraBlock()}
+     <button class="btn primary" style="width:100%" data-screen="fill">Continue to filling →</button>`;
+  if (S.screen === 'fill') body = !S.profile ? '<div class="muted">Extract first.</div>' :
+    `<div style="border:1px solid #eee;border-radius:8px;padding:10px;margin-bottom:10px"><b>Step 1</b> ${fillBlock('1')}</div>
+     <div style="border:1px solid #eee;border-radius:8px;padding:10px"><b>Step 2</b> ${fillBlock('2')}</div>
+     <details style="margin-top:10px"><summary class="muted">Org defaults (step 2)</summary>${defaultsBlock()}</details>`;
+  return nav + `<div style="padding:12px">${body}</div>`;
+}
+VariantA.title = 'Wizard: Upload → Review → Fill';
+
+/* =================== VARIANT B — Single scroll + sticky action =================== */
+function VariantB() {
+  if (!S.auth) return loginBlock();
+  const step = ADAPTER.detectStep();
+  const counts = S.status ? Object.keys(S.status).reduce((a, k) => { const s = fieldStatus(k).status; a[s] = (a[s] || 0) + 1; return a; }, {}) : null;
+  return `<div style="padding:12px 12px 120px">
+    <section><h4 style="margin:0 0 6px">① Passport images</h4>${S.profile ? `<div class="muted">Extracted ✓ <a href="#" data-act="reupload">re-upload</a></div>` : uploadBlock()}</section>
+    ${S.profile ? `
+    <section style="margin-top:14px"><h4 style="margin:0 0 6px">② Check details
+      <span style="float:right">${counts.flagged ? `<span class="pill flagged">${counts.flagged} flagged</span> ` : ''}<span class="pill review">${counts.review || 0} review</span> <span class="pill verified">${counts.verified || 0} verified</span></span></h4>
+      ${Object.keys(LABEL).filter(k => fieldStatus(k)?.status === 'flagged').map(k => fieldRow(k, true)).join('') || '<div class="muted">Nothing flagged 🎉</div>'}
+      <details ${Object.keys(LABEL).some(k => fieldStatus(k)?.status === 'flagged') ? '' : 'open'}><summary class="muted" style="cursor:pointer">All fields (${Object.keys(LABEL).length})</summary>
+        ${Object.keys(LABEL).filter(k => fieldStatus(k)?.status !== 'flagged').map(k => fieldRow(k, true)).join('')}</details>
+    </section>
+    <section style="margin-top:14px"><h4 style="margin:0 0 6px">③ Contact</h4>${extraBlock()}</section>
+    <section style="margin-top:14px"><details><summary><b>④ Trip defaults</b> <span class="muted">OMAN / OMAN / INDIA</span></summary>${defaultsBlock()}</details></section>` : ''}
+  </div>
+  ${S.profile ? `<div style="position:sticky;bottom:0;background:#fff;border-top:1px solid #eee;padding:10px 12px;box-shadow:0 -4px 12px rgba(0,0,0,.05)">
+     <div class="muted">Portal is on: <b>${ADAPTER.steps[step]?.title || 'unknown page'}</b></div>
+     ${ADAPTER.steps[step] ? fillBlock(step) : ''}</div>` : ''}`;
+}
+VariantB.title = 'Single scroll + sticky “Fill this page”';
+
+/* =================== VARIANT C — Tabs mirroring portal steps =================== */
+function VariantC() {
+  if (!S.auth) return loginBlock();
+  if (!S.profile) return `<div style="padding:12px"><h4 style="margin:0 0 8px">New applicant</h4>${uploadBlock()}</div>`;
+  const detected = ADAPTER.detectStep();
+  const tabs = [['1', 'Travel doc'], ['2', 'Additional'], ['3', 'Documents']];
+  const tabBar = `<div style="display:flex;border-bottom:1px solid #eee">${tabs.map(([k, t]) => {
+    const keys = STEP_KEYS[k] || [];
+    const bad = keys.some(x => fieldStatus(x)?.status === 'flagged');
+    return `<div data-tab="${k}" style="flex:1;text-align:center;padding:8px 4px;cursor:pointer;${S.tab === k ? 'border-bottom:2px solid #5b3df5;font-weight:600' : 'color:#777'}">
+      ${t}${bad ? ' 🔴' : ''}${detected === k ? ' <span class="pill ok">on page</span>' : ''}</div>`; }).join('')}</div>`;
+  let body = '';
+  if (S.tab === '1') body = STEP_KEYS['1'].map(k => fieldRow(k, true)).join('') + fillBlock('1');
+  if (S.tab === '2') body = STEP_KEYS['2'].map(k => fieldRow(k, true)).join('') + extraBlock() +
+    `<details><summary class="muted">Trip defaults</summary>${defaultsBlock()}</details>` + fillBlock('2');
+  if (S.tab === '3') body = `<div class="muted">Step 3 (attach passport copy, photo, sponsor letter ≤ 512 KB) — after Dec 28.</div>`;
+  return tabBar + `<div style="padding:12px">${body}</div>`;
+}
+VariantC.title = 'Tabs mirroring portal steps';
+
+/* =================== mock portal =================== */
+let portalStep = '1';
+let portalGen = 0; // bumps on every simulated portal reload
+function renderPortal() {
+  const crumbs = ['Apply for Visa', 'Travel Document Details', 'Additional Details', 'Required Documents', 'Confirm Applicant Details', 'Application Summary', 'Submission Summary'];
+  const active = { '1': 1, '2': 2 }[portalStep];
+  const fg = (id, label, inner) => `<div class="fg"><label for="${id}">${label} <span class="req">*</span></label><div>${inner}</div></div>`;
+  const text = (id, ph = '') => `<input type="text" id="${id}" name="${id}" placeholder="${ph}">`;
+  const csel = (id, ph, pre) => `<select id="${id}"><option value="">-- ${ph} --</option>${COUNTRIES.map(c => countryOpt(c).replace('<option', pre === c[0] ? '<option selected' : '<option')).join('')}</select>`;
+  let body;
+  if (portalStep === '1') body = `
+    <fieldset><legend>Travel Document Details</legend><div class="grid">
+      ${fg('nationalityDataGson', 'Nationality', csel('nationalityDataGson', 'Select Nationality', 'IND'))}
+      ${fg('issuingStateDataGson', 'Document’s Nationality', csel('issuingStateDataGson', 'Select Document’s Nationality'))}
+      ${fg('passportNo', 'Travel Document Number', text('passportNo'))}
+      ${fg('travelDocDataGson', 'Travel Document Type', `<select id="travelDocDataGson"><option value="">-- Select a Travel Document Type --</option>
+         <option value='{"code":"D","engName":"Diplomatic Passport"}'>Diplomatic Passport</option><option value='{"code":"P","engName":"Passport"}'>Passport</option></select>`)}
+      ${fg('issueDate', 'Issue Date', text('issueDate', 'DD-MM-YYYY'))}
+      ${fg('expiryDate', 'Expiry Date', text('expiryDate', 'DD-MM-YYYY'))}
+      ${fg('placeOfIssue', 'Place of Issue', text('placeOfIssue'))}
+    </div></fieldset>
+    <fieldset><legend>Applicant Details</legend><div class="grid">
+      ${fg('givenName', 'Given Name(s)', text('givenName'))}
+      ${fg('familyName', 'Family Name', text('familyName'))}
+      ${fg('gender', 'Gender', `<select id="gender"><option value="">-- Select Gender --</option><option>Male</option><option>Female</option></select>`)}
+      ${fg('dateOfBirth', 'Date of Birth', text('dateOfBirth', 'DD-MM-YYYY'))}
+      ${fg('countryOfBirthDataGson', 'Country of Birth', csel('countryOfBirthDataGson', 'Select Country of Birth'))}
+      ${fg('placeOFBirth', 'Place of Birth', text('placeOFBirth'))}
+    </div></fieldset>
+    <fieldset><legend>Previous Visa details</legend>Have you travelled to Oman Previously? <label><input type="radio" name="prv"> Yes</label> <label><input type="radio" name="prv" checked> No</label> <span class="muted">(left as portal default)</span></fieldset>`;
+  else body = `
+    <fieldset><legend>Additional Information</legend><div class="grid">
+      ${fg('motherFirstName', "Mother's Name", text('motherFirstName'))}
+      ${fg('maritalStatus', 'Marital Status', `<select id="maritalStatus"><option value="">-- Select Marital Status --</option><option>Married</option><option>Single</option></select>`)}
+    </div></fieldset>
+    <fieldset><legend>Other Details</legend><div class="grid">
+      ${fg('applicantApplyingCountryDataGson', 'Visa Applying Country', csel('applicantApplyingCountryDataGson', 'Select Nationality'))}
+      ${fg('applicantLastDepCountryDataGson', 'Last Destination', csel('applicantLastDepCountryDataGson', 'Select Nationality'))}
+      ${fg('applicantEmail', 'Applicant E-Mail', text('applicantEmail'))}
+      ${fg('phoneNumber', 'Applicant Phone Number', `<div class="phone"><select id="phoneCode"><option>+968</option><option>+91</option></select>${text('phoneNumber')}</div>`)}
+      ${fg('applicantCurrentResidenceCountry', 'Current Residence Country', csel('applicantCurrentResidenceCountry', 'Select Nationality'))}
+    </div></fieldset>
+    <fieldset><legend>Additional Passport Details</legend>Do You Have Another Valid Passport? <label><input type="radio" name="ap"> Yes</label> <label><input type="radio" name="ap" checked> No</label></fieldset>`;
+  document.getElementById('portal').innerHTML = `
+    <div class="hdr">ROYAL OMAN POLICE · eVisa <span style="float:right;font-weight:normal">MOCK — prototype</span></div>
+    <div class="crumbs">${crumbs.map((c, i) => `<span class="${i === active ? 'nactive' : ''}" ${i === 1 ? 'data-step="1"' : i === 2 ? 'data-step="2"' : ''}>${c}</span>`).join('')}</div>
+    <div class="visa"><span>Visa Type : 6A Tourist Visa</span><span>Sponsor : EXAMPLE TRAVEL AGENCY</span></div>
+    <div class="stepnote">Mock of the real page (same field ids as the saved HTML). Use the portal's own Back / Next to move between steps — Genie never clicks them.</div>
+    ${body}
+    <div class="buttons"><button>Cancel</button><button data-portal="back" ${portalStep === '1' ? 'disabled' : ''}>Back</button><button>Save and Exit</button><button data-portal="next" ${portalStep === '2' ? 'disabled' : ''}>Next</button></div>`;
+  document.getElementById('urlPath').textContent = portalStep === '1' ? 'passportDetails' : 'additionalDetails';
+}
+
+/* =================== wiring =================== */
+const VARIANTS = { A: VariantA, B: VariantB, C: VariantC };
+const params = new URLSearchParams(location.search);
+let variant = VARIANTS[params.get('variant')] ? params.get('variant') : 'A';
+
+function render() {
+  const V = VARIANTS[variant];
+  document.getElementById('variantLabel').textContent = `${variant} — ${V.title}`;
+  document.getElementById('who').innerHTML = S.auth ? `${S.auth.email}<br><a href="#" data-act="logout">log out</a>` : '';
+  document.getElementById('appbar').innerHTML = S.profile ? `<div class="applicant-bar"><span>Applicant: <b>${S.profile.givenNames} ${S.profile.surname || ''}</b> · ${S.profile.passportNumber}</span><button class="btn small" data-act="new">New applicant</button></div>` : '';
+  const scroll = document.getElementById('panelBody').scrollTop;
+  document.getElementById('panelBody').innerHTML = V();
+  document.getElementById('panelBody').scrollTop = scroll;
+  const { images, ...rest } = S;
+  document.getElementById('stateDump').textContent = JSON.stringify({ ...rest, images: { front: !!images.front, last: !!images.last }, detectedPortalStep: ADAPTER.detectStep() }, null, 2);
+}
+function setVariant(v) { variant = v; params.set('variant', v); try { history.replaceState(null, '', '?' + params); } catch { /* sandboxed preview */ } render(); }
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act],[data-screen],[data-tab],[data-fill],[data-confirm],[data-portal],[data-proto],[data-action]');
+  if (!t) return;
+  const keys = Object.keys(VARIANTS);
+  if (t.dataset.proto) return setVariant(keys[(keys.indexOf(variant) + (t.dataset.proto === 'next' ? 1 : keys.length - 1)) % keys.length]);
+  if (t.dataset.action === 'reload-portal') { portalGen++; renderPortal(); render(); return; }
+  if (t.dataset.action === 'toggle-panel') { const p = document.getElementById('panel'); p.style.display = p.style.display === 'none' ? '' : 'none'; return; }
+  if (t.dataset.portal) { portalStep = t.dataset.portal === 'next' ? '2' : '1'; renderPortal(); render(); return; }
+  if (t.dataset.screen) { S.screen = t.dataset.screen; return render(); }
+  if (t.dataset.tab) { S.tab = t.dataset.tab; return render(); }
+  if (t.dataset.fill) return fillStep(t.dataset.fill);
+  if (t.dataset.confirm) { S.confirmed[t.dataset.confirm] = true; return render(); }
+  e.preventDefault();
+  switch (t.dataset.act) {
+    case 'login': S.auth = { email: document.getElementById('loginEmail').value, org: 'Example Agency' }; S.screen = 'upload'; break;
+    case 'logout': Object.assign(S, { auth: null }); newApplicant(); S.screen = 'login'; break;
+    case 'sample': S.images.front = sampleImg('FRONT PAGE', '#1e3a8a'); S.images.last = sampleImg('LAST PAGE', '#7c2d12'); break;
+    case 'swap': [S.images.front, S.images.last] = [S.images.last, S.images.front]; break;
+    case 'extract': return extract();
+    case 'reupload': S.profile = null; S.status = null; break;
+    case 'new': return newApplicant();
+    case 'stop': S.fill.running = false; break;
+    case 'surname-last': { const parts = S.profile.givenNames.split(' '); S.profile.surname = parts.pop(); S.profile.givenNames = parts.join(' '); S.status.surname = { status: 'ok', reason: 'Last given name used as Family Name' }; break; }
+    case 'surname-repeat': S.profile.surname = S.profile.givenNames; S.status.surname = { status: 'ok', reason: 'Given names repeated as Family Name' }; break;
+  }
+  render();
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.edit) setProfile(t.dataset.edit, t.value);
+  else if (t.dataset.extra) S.extra[t.dataset.extra] = t.value.trim();
+  else if (t.dataset.default) S.defaults[t.dataset.default] = t.value;
+  else if (t.dataset.upload && t.files[0]) S.images[t.dataset.upload] = URL.createObjectURL(t.files[0]);
+  else if (t.id === 'scenario') { if (S.profile) extract(); return; }
+  else return;
+  render();
+});
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input,textarea,select,[contenteditable]')) return;
+  const keys = Object.keys(VARIANTS);
+  if (e.key === 'ArrowRight') setVariant(keys[(keys.indexOf(variant) + 1) % keys.length]);
+  if (e.key === 'ArrowLeft') setVariant(keys[(keys.indexOf(variant) + keys.length - 1) % keys.length]);
+});
+function sampleImg(text, color) {
+  const c = document.createElement('canvas'); c.width = 300; c.height = 200; const g = c.getContext('2d');
+  g.fillStyle = color; g.fillRect(0, 0, 300, 200); g.fillStyle = '#fff'; g.font = 'bold 22px sans-serif'; g.fillText(text, 20, 40);
+  g.font = '12px monospace'; g.fillText('P<INDNAIR<<RAHUL<KRISHNAN<<<<<<<<<<<<<<<<', 10, 170); g.fillText('Z4821937<0IND9403121M2906195<<<<<<<<<<<<<<0', 10, 188);
+  return c.toDataURL();
+}
+
+renderPortal();
+render();
+</script>
+</body>
+</html>

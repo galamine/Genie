@@ -1,0 +1,59 @@
+/**
+ * @genie/profile — the portal-neutral applicant profile.
+ * The API returns this shape; portal adapters in the extension convert it to each portal's formats.
+ * Dates are ISO (YYYY-MM-DD), countries ISO 3166-1 alpha-3, sex M/F/X. Never portal-specific values here.
+ */
+import { z } from 'zod';
+
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD');
+const iso3 = z.string().regex(/^[A-Z]{3}$/, 'ISO3 country code');
+
+export const ProfileSchema = z.object({
+  surname: z.string().nullable(),
+  givenNames: z.string().nullable(),
+  sex: z.enum(['M', 'F', 'X']).nullable(),
+  dateOfBirth: isoDate.nullable(),
+  placeOfBirth: z.string().nullable(),
+  countryOfBirth: iso3.nullable(),
+  nationality: iso3.nullable(),
+  passportNumber: z.string().nullable(),
+  passportType: z.string().nullable(),
+  issuingCountry: iso3.nullable(),
+  dateOfIssue: isoDate.nullable(),
+  dateOfExpiry: isoDate.nullable(),
+  placeOfIssue: z.string().nullable(),
+  motherName: z.string().nullable(),
+  fatherName: z.string().nullable(),
+  spouseName: z.string().nullable(),
+  address: z.string().nullable(),
+  maritalStatus: z.enum(['Single', 'Married']).nullable(),
+});
+export type Profile = z.infer<typeof ProfileSchema>;
+export type ProfileKey = keyof Profile;
+export const PROFILE_KEYS = Object.keys(ProfileSchema.shape) as ProfileKey[];
+
+export const FieldStatusSchema = z.object({
+  status: z.enum(['verified', 'review', 'flagged']),
+  reason: z.string(),
+});
+export type FieldStatus = z.infer<typeof FieldStatusSchema>;
+
+export const ExtractResponseSchema = z.object({
+  profile: ProfileSchema,
+  status: z.record(z.string(), FieldStatusSchema),
+  pages: z.object({ front: z.string(), last: z.string() }),
+  warnings: z.array(z.string()),
+  mrz: z.object({ present: z.boolean(), checkDigitsValid: z.boolean() }),
+});
+export type ExtractResponse = z.infer<typeof ExtractResponseSchema>;
+
+export const FIELD_LABELS: Record<ProfileKey, string> = {
+  surname: 'Surname', givenNames: 'Given names', sex: 'Sex', dateOfBirth: 'Date of birth',
+  placeOfBirth: 'Place of birth', countryOfBirth: 'Country of birth', nationality: 'Nationality',
+  passportNumber: 'Passport no.', passportType: 'Type', issuingCountry: 'Issuing country',
+  dateOfIssue: 'Issue date', dateOfExpiry: 'Expiry date', placeOfIssue: 'Place of issue',
+  motherName: "Mother's name", fatherName: "Father's name", spouseName: 'Spouse', address: 'Address',
+  maritalStatus: 'Marital status',
+};
+
+export { isoToDmy, dmyToIso, monthsBetween } from './dates.js';

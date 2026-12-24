@@ -1,0 +1,73 @@
+import { and, eq, gt, sql } from 'drizzle-orm';
+import { jwtVerify, SignJWT } from 'jose';
+import { db, schema } from './db.js';
+
+export const TOKEN_TTL = '7d';
+
+/** CORS: only Chrome extension origins (plus an optional allow-list of extension ids). */
+export function corsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get('origin') ?? '';
+  const allowedIds = (process.env.ALLOWED_EXTENSION_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  const m = origin.match(/^chrome-extension:\/\/([a-p]{32})$/);
+  const ok = m && (allowedIds.length === 0 || allowedIds.includes(m[1]));
+  return ok
+    ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', Vary: 'Origin' }
+    : {};
+}
+
+export function json(req: Request, body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...corsHeaders(req) } });
+}
+export const preflight = (req: Request) => new Response(null, { status: 204, headers: corsHeaders(req) });
+
+const secret = () => {
+  const s = process.env.JWT_SECRET;
+  if (!s || s.length < 32) throw new Error('JWT_SECRET must be set (32+ chars)');
+  return new TextEncoder().encode(s);
+};
+
+export async function signToken(userId: string): Promise<string> {
+  return new SignJWT({}).setProtectedHeader({ alg: 'HS256' }).setSubject(userId).setIssuedAt().setExpirationTime(TOKEN_TTL).sign(secret());
+}
+
+export class HttpError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+/** Verifies the bearer token AND re-checks the user row, so deactivation takes effect immediately. */
+export async function requireUser(req: Request) {
+  const auth = req.headers.get('authorization') ?? '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : null;
+  if (!token) throw new HttpError(401, 'Not logged in');
+  let sub: string | undefined;
+  try {
+    ({ payload: { sub } } = await jwtVerify(token, secret()));
+  } catch {
+    throw new HttpError(401, 'Session expired: please log in again');
+  }
+  const [user] = await db().select().from(schema.users).where(eq(schema.users.id, sub!)).limit(1);
+  if (!user || !user.active) throw new HttpError(401, 'Account disabled');
+  return user;
+}
+
+/** Login rate limit: max 5 failed attempts per email per 15 minutes. */
+export async function tooManyFailures(email: string): Promise<boolean> {
+  const since = new Date(Date.now() - 15 * 60 * 1000);
+  const [row] = await db()
+    .select({ n: sql<number>`count(*)::int` })
+    .from(schema.loginAttempts)
+    .where(and(eq(schema.loginAttempts.email, email), eq(schema.loginAttempts.ok, false), gt(schema.loginAttempts.createdAt, since)));
+  return (row?.n ?? 0) >= 5;
+}
+
+export function handle(fn: (req: Request) => Promise<Response>) {
+  return async (req: Request) => {
+    try {
+      return await fn(req);
+    } catch (e) {
+      if (e instanceof HttpError) return json(req, { error: e.message }, e.status);
+      console.error('Unhandled error', e instanceof Error ? e.message : e); // never log request bodies
+      return json(req, { error: 'Server error' }, 500);
+    }
+  };
+}

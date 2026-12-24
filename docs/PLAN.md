@@ -1,0 +1,125 @@
+# Genie: plan (agreed 2026-12-24)
+
+Genie is a Galamane product. A Chrome extension reads a passport and fills visa portals.
+The first portal adapter is the Royal Oman Police eVisa portal (`evisa.rop.gov.om`).
+
+## Deadlines
+- **Fri 2026-12-25: test build.** See the acceptance checklist below.
+- **Mon 2026-12-28: final for the first client.** Live-portal validation, forgot/reset password (Resend), Gemini Arabic transliteration with a review step, Chrome Web Store (Unlisted) submission, and the client's answers built in as adapter defaults.
+- **After delivery:** admin UI, self sign-up, step 3 uploads, more portals, applicant queue.
+
+## Architecture
+- npm-workspace monorepo, TypeScript everywhere.
+  - `packages/profile`: portal-neutral Zod schema and types (ISO dates, ISO3 countries, sex M/F/X). Shared by the API and the extension.
+  - `apps/api`: Vercel Functions: `POST /api/auth/login`, `POST /api/extract`, `GET /api/health`.
+  - `apps/extension`: MV3 extension, `chrome.sidePanel`, built with Vite and CRXJS, panel in Preact.
+- **The extraction API never knows about portals.** Portal adapters live in the extension (`portals/oman-evisa`): URL match, step detection, field map, value conversions, defaults.
+- Infrastructure on Galamane's accounts: Vercel, Neon Postgres (Drizzle), Gemini (`@google/genai`), GitHub `galamine/Genie`.
+- Env vars: `GEMINI_API_KEY`, `GEMINI_MODEL` (Flash tier by default), `DATABASE_URL`, `JWT_SECRET`.
+
+## Auth and data
+- Tables: `orgs`, `users` (email, bcrypt hash, role `genie_admin`/`org_admin`/`operator`, org_id, active), `extractions` (usage log: user, portal, duration, tokens, verified/review/flagged counts; **no personal data**), `password_resets` (used from Dec 28).
+- Users are seeded with a CLI. JWT (jose) lasts 7 days. Every request re-checks `active`. Failed logins are rate-limited (5 per 15 minutes per email).
+- Passport images are processed in memory only and never stored or logged. Panel data lives in `chrome.storage.session`. "New applicant" or logout clears it.
+
+## Extraction
+- Inputs: front and last page, **JPG/PNG/WebP only** (no PDF, no HEIC). The extension resizes to a 2000 px long side and re-encodes as JPEG at about 85%, to stay under Vercel's 4.5 MB body limit.
+- Gemini Flash with structured JSON output, validated by Zod. Then the `mrz` package checks the check digits and the MRZ is compared with the printed page.
+- Field status: `verified` (MRZ-backed and matching) / `review` (printed page only) / `flagged` (mismatch, check digit fail, unreadable, sanity rule).
+- An expiry under 6 months away is `flagged` (can be confirmed).
+- Names come from the printed page. The MRZ only checks them (it truncates at 39 characters).
+
+## Panel layout (chosen from prototype, 2026-12-24)
+Variant **B: single scroll**: ① passport images → ② check details (flagged first, then all fields collapsed) → ③ contact → ④ trip defaults (collapsed), with a **sticky footer** showing the detected portal step and the "Fill: <step>" button, blockers and results. The prototype is at `prototypes/side-panel/index.html` (throwaway).
+
+## Panel and autofill rules
+- One applicant at a time.
+- 🔴 flagged fields block filling until edited or confirmed. 🟡 is advisory. Email and phone are required. Mother's name is required for step 2.
+- Manual "Fill: <step>" button for the detected step. **Never clicks Next, Save or Submit.** Overwrites existing values, fills in page order, shows per-field results, has a Stop button.
+- An empty surname flags Family Name. The operator chooses (use the last given name, repeat the given names, or type it).
+- Marital status is guessed from the spouse name on the last page (review).
+- Org defaults (`chrome.storage.local`): applying country OMAN, last destination OMAN, residence INDIA. Phone code +91.
+- Indian passports: Latin text in the "(only in arabic)" fields. The portal drops the Arabic requirement for India. Other nationalities: Arabic transliteration arrives Dec 28.
+
+## Refresh and interruption behaviour
+- **The portal tab refreshes or navigates:** the side panel is a separate extension page, so it doesn't reload. Applicant data (`chrome.storage.session`) and login (`chrome.storage.local`) stay. The panel re-detects the step from the new page.
+- **Refresh during a fill:** the fill loop runs in the panel, injecting one field at a time. The next injection fails because the frame has changed, so the panel stops, marks the remaining fields "not filled: page reloaded", and offers **Fill again**. A re-run is safe because filling overwrites. No automatic resume (the fill is always manual).
+- **What the portal loses:** anything typed into the portal that wasn't submitted is lost on refresh. That's the portal's behaviour. Genie can simply re-fill.
+- **Panel closed or reopened:** the data is still there. An extraction in progress when the panel closes is lost and must be re-run (one more Gemini call).
+- **Browser closed:** applicant data is cleared (session storage). Login survives for 7 days.
+- **Portal session timeout (about 30 minutes, per the page script):** the portal logs out. Genie keeps the data, so the operator logs back in and re-fills.
+
+## Edge cases and failure modes
+
+### On the portal page
+| Case | Handling |
+|---|---|
+| Panel open on another tab or site | Fill disabled: "Open the eVisa portal". The content script only ever runs on `evisa.rop.gov.om`. |
+| Several portal tabs open (the portal has its own multi-tab handler) | Fill targets only the active tab in the panel's window. The panel shows which tab. |
+| Portal in Arabic (`lang=ar`) | Detect the step by **URL path plus the presence of key field ids**, never by heading text. The ids are the same in both languages. |
+| Field read-only, disabled or preset (e.g. Nationality preset to INDIA by the sponsor) | Don't force it. Compare with the profile. If they differ, report "portal has X, passport says Y". |
+| Portal JS clears a value after change (e.g. date of birth under 18 → "minor" dialog, field emptied) | After each field, **re-read the value to check it stuck**. If not, report it as "rejected by portal". |
+| Portal dialog appears (restricted nationality, MOH fee notice, session warning) | Detect a visible jQuery UI dialog, pause the fill, and report "portal is showing a message". |
+| Input filters (`alphaOnly`, `tdNumOnly`, `pobAllowChar`) work on keypress, so setting `.value` bypasses them | Adapter **sanitisers per field** that copy the portal's allowed characters (from `validations.js`). Invalid characters are removed and the field flagged, so the portal's own validation never rejects it on Next. |
+| `maxlength` (place of birth 40, family name 51, given names 110, mother 60) | Never cut silently: flag "too long for portal (40)" and let the operator shorten it. |
+| Date rules (issue date not in the future, expiry after today) | Checked in the panel before filling. The portal re-checks on Next. |
+| Slow DWR calls or network | Small wait after each change. The verify-after-fill read catches anything that didn't settle. |
+| **Portal updated, field ids changed** | When the page loads, the adapter checks that the expected ids exist. If any are missing, it shows "Genie may be outdated for this page" **before** filling, and Scan page gives us what we need to fix it. |
+| Back to step 1 (the portal re-shows saved data) | Fill overwrites, so it's safe to run again. |
+
+### Extraction
+| Case | Handling |
+|---|---|
+| Blurry image, glare, MRZ cut off | Without a readable MRZ nothing can be `verified`: everything is `review` and the panel says "Retake photo recommended". |
+| Wrong page uploaded (two fronts, the visa page, an Aadhaar card) | Gemini also returns the **page type**. A mismatch gives "this looks like the front page, not the last page" before any data is used. |
+| Old or handwritten Indian passports, non-Indian passports | Extraction still runs. The neutral schema doesn't assume India. Lower confidence shows as `review`. |
+| Gemini error, timeout, rate limit, quota or billing problem | One automatic retry, then a clear error. **The images stay in the panel**, so a retry needs no re-upload. Errors are recorded in the usage log (no personal data). |
+| Names with hyphens, apostrophes or titles ("DR") | Kept as printed. The sanitiser handles what the portal won't accept. |
+
+### Panel and session
+| Case | Handling |
+|---|---|
+| "New applicant" pressed while the portal is mid-application | Confirm dialog: "This clears RAHUL NAIR's data". |
+| Login expires during extraction | Keep the images, show login, retry automatically after login. |
+| Backend offline | Extraction is unavailable, but **filling still works** with already-extracted data, because the fill never calls the backend. |
+| Panel closed during a fill | The fill stops (it runs in the panel). Reopen and press Fill again. |
+| Extension updated or reloaded mid-application | Chrome clears `storage.session`, so the data is lost and has to be re-extracted. Web Store updates apply when the browser is idle. |
+| Shared PC or Chrome profile | Logout clears token and data. The panel header always shows who is logged in. |
+
+### Operations
+| Case | Handling |
+|---|---|
+| Old extension version in the field | `/api/health` returns `minExtensionVersion`. Builds below it show "update required" (a kill switch for a broken adapter). |
+| Fixing adapters remotely | Non-personal **fill telemetry** in the usage log: step, field id, result (`filled`, `not_found`, `rejected`, `no_option`). Never values. |
+| Cost runaway | Optional monthly extraction cap per org (`orgs.monthly_cap`). Null means unlimited. |
+
+## Portal facts (from the client's saved HTML)
+- Java/JSP with jQuery and DWR, **not ASP.NET**. Changing a field doesn't reload the page. jQuery `change` handlers react to native events.
+- Dropdown values are JSON: `{"countryNameEng","countryNameArb","countryISO3"}`. Countries match by ISO3. Doc type matches by `code` (`P`). Gender is `Male`/`Female`.
+- Step 1 ids: `nationalityDataGson`, `issuingStateDataGson`, `passportNo`, `travelDocDataGson`, `issueDate`, `expiryDate`, `placeOfIssue`, `givenName`, `familyName`, `gender`, `dateOfBirth`, `countryOfBirthDataGson`, `placeOFBirth`, `prvTravelled` (left alone).
+- Step 2 ids: `motherFirstName`, `maritalStatus`, `applicantApplyingCountryDataGson`, `applicantLastDepCountryDataGson`, `applicantEmail`, a phone widget (`country_selector`, `phoneNumber`, hidden `applicantPhoneNo`), `applicantCurrentResidenceCountry`.
+- Dates are DD-MM-YYYY (jQuery UI datepicker, maxlength 10).
+- Step 3 (later): file inputs `doc_<GUID>`, max 512 KB, jpg/jpeg/png/pdf, file name under 35 characters with no special characters, AJAX upload on change.
+- The saved pages contain real personal data and **must not be committed**. Only anonymised copies go in as test fixtures.
+
+## Test build acceptance checklist (Fri)
+1. Workspace builds. Unit tests pass (MRZ, dates, country mapping, name rules).
+2. API on Vercel, Neon migrated, client org and an operator seeded.
+3. Extension loads unpacked. Login works against the deployed API.
+4. Front and last page upload, extraction in about 10 s, statuses shown, blocking rules enforced.
+5. Playwright: anonymised step 1 and 2 pages filled correctly (ISO3 dropdowns, DD-MM-YYYY, +91 phone, results list).
+6. A usage row is written with no personal data.
+7. README: install, login, known limitations.
+
+## Open client questions
+1. Is OMAN / OMAN / INDIA (applying / last destination / residence) their usual pattern?
+2. Should the phone be the applicant's (+91) or the agency's (+968)?
+3. Is Full Name always hidden for Indian applicants?
+4. Do they process other nationalities?
+5. Do they consent to passport images being processed by Google's Gemini API?
+6. What goes in Family Name when the passport has no surname?
+
+## To-do outside the code
+- Galamane Chrome Web Store developer account.
+- Galamane Vercel team, Neon org, and Google Cloud project for the Gemini key.
+- Developer's own passport scans for manual extraction testing go in `samples/` (git-ignored).

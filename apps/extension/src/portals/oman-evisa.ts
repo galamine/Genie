@@ -1,0 +1,54 @@
+/**
+ * Royal Oman Police eVisa adapter. Field ids come from the client's saved HTML (2026-12-24).
+ * Java/JSP + jQuery + DWR portal: no postback reloads on change; dropdown values are JSON.
+ */
+import { isoToDmy } from '@genie/profile/dates';
+import type { PortalAdapter } from './types';
+
+const sexText = (s: string | null) => (s === 'M' ? 'Male' : s === 'F' ? 'Female' : '');
+// Conservative until the portal's validations.js rules are confirmed on the live site.
+const NAME = 'A-Za-z ';
+const PLACE = 'A-Za-z ';
+const DOCNO = 'A-Za-z0-9';
+
+export const omanEvisa: PortalAdapter = {
+  id: 'oman-evisa',
+  name: 'Oman eVisa',
+  hostMatch: (url) => /^https:\/\/evisa\.rop\.gov\.om\//.test(url) || url.startsWith('file:///'),
+  steps: [
+    {
+      key: '1', title: 'Travel Document Details', detectIds: ['passportNo', 'travelDocDataGson', 'givenName'],
+      fields: [
+        { id: 'nationalityDataGson', label: 'Nationality', kind: 'country-json', value: (s) => s.profile.nationality ?? '' },
+        { id: 'issuingStateDataGson', label: 'Document’s Nationality', kind: 'country-json', value: (s) => s.profile.issuingCountry ?? '' },
+        { id: 'passportNo', label: 'Travel Document Number', kind: 'text', value: (s) => s.profile.passportNumber ?? '', maxLength: 20, allowed: DOCNO },
+        { id: 'travelDocDataGson', label: 'Travel Document Type', kind: 'doctype-json', value: (s) => s.profile.passportType ?? '' },
+        { id: 'issueDate', label: 'Issue Date', kind: 'date', value: (s) => isoToDmy(s.profile.dateOfIssue) },
+        { id: 'expiryDate', label: 'Expiry Date', kind: 'date', value: (s) => isoToDmy(s.profile.dateOfExpiry) },
+        { id: 'placeOfIssue', label: 'Place of Issue', kind: 'text', value: (s) => s.profile.placeOfIssue ?? '', maxLength: 40, allowed: PLACE },
+        { id: 'givenName', label: 'Given Name(s)', kind: 'text', value: (s) => s.profile.givenNames ?? '', maxLength: 110, allowed: NAME },
+        { id: 'familyName', label: 'Family Name', kind: 'text', value: (s) => s.profile.surname ?? '', maxLength: 51, allowed: NAME },
+        { id: 'gender', label: 'Gender', kind: 'option', value: (s) => sexText(s.profile.sex) },
+        { id: 'dateOfBirth', label: 'Date of Birth', kind: 'date', value: (s) => isoToDmy(s.profile.dateOfBirth) },
+        { id: 'countryOfBirthDataGson', label: 'Country of Birth', kind: 'country-json', value: (s) => s.profile.countryOfBirth ?? '' },
+        { id: 'placeOFBirth', label: 'Place of Birth', kind: 'text', value: (s) => s.profile.placeOfBirth ?? '', maxLength: 40, allowed: PLACE },
+      ],
+    },
+    {
+      key: '2', title: 'Additional Details', detectIds: ['motherFirstName', 'applicantEmail', 'maritalStatus'],
+      fields: [
+        { id: 'motherFirstName', label: "Mother's Name", kind: 'text', value: (s) => s.profile.motherName ?? '', maxLength: 60, allowed: NAME },
+        { id: 'maritalStatus', label: 'Marital Status', kind: 'option', value: (s) => s.profile.maritalStatus ?? '' },
+        { id: 'applicantApplyingCountryDataGson', label: 'Visa Applying Country', kind: 'country-json', value: (s) => s.defaults.applying },
+        { id: 'applicantLastDepCountryDataGson', label: 'Last Destination', kind: 'country-json', value: (s) => s.defaults.lastDest },
+        { id: 'applicantEmail', label: 'Applicant E-Mail', kind: 'text', value: (s) => s.extra.email },
+        { id: 'country_selector', label: 'Phone country code', kind: 'phone-code', value: (s) => s.extra.phoneCode },
+        { id: 'phoneNumber', label: 'Applicant Phone Number', kind: 'text', value: (s) => s.extra.phone, maxLength: 20, allowed: '0-9' },
+        { id: 'applicantCurrentResidenceCountry', label: 'Current Residence Country', kind: 'country-json', value: (s) => s.defaults.residence },
+      ],
+    },
+  ],
+};
+
+/** Step 2 required-field checks shown as blockers in the panel. */
+export const requiredExtras = { email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, phone: /^\d{7,12}$/ };

@@ -1,0 +1,28 @@
+{
+  "name": "@genie/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vercel dev",
+    "typecheck": "tsc -p .",
+    "db:push": "drizzle-kit push",
+    "user:add": "tsx --env-file-if-exists=.env scripts/user-add.ts",
+    "extract:sample": "tsx --env-file-if-exists=.env scripts/extract-sample.ts"
+  },
+  "dependencies": {
+    "@genie/profile": "*",
+    "@google/genai": "latest",
+    "@neondatabase/serverless": "latest",
+    "bcryptjs": "latest",
+    "drizzle-orm": "latest",
+    "jose": "latest",
+    "mrz": "latest",
+    "zod": "latest"
+  },
+  "devDependencies": {
+    "@types/node": "latest",
+    "drizzle-kit": "latest",
+    "tsx": "^4.23.16"
+  }
+}
