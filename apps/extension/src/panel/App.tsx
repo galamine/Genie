@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { omanEvisa } from '../portals/oman-evisa';
 import type { FieldResult, FillSource } from '../portals/types';
 import * as api from './api';
-import { Icon, Spark, SparkGlyph } from './icons';
+import { Icon, Spark, SparkGlyph, Wordmark } from './icons';
 import { compressImage } from './image';
 import { applyEdit, blockers, effectiveStatus, surnameChoice, type UiStatus } from './logic';
 import { detect, runFill, scan, type Detection } from './portal-bridge';
@@ -118,9 +118,9 @@ export function App() {
   return (
     <>
       <header class="top">
-        <Spark size={30} />
+        <Spark size={36} />
         <div>
-          <div class="word">genie</div>
+          <Wordmark height={24} />
           <div class="meta">Hi {firstName} · {adapter.name}</div>
         </div>
         <div class="actions">
@@ -386,9 +386,9 @@ function Login({ settings, onLogin, onSettings }: { settings: Settings; onLogin:
   };
   return (
     <form class="login" onSubmit={submit}>
-      <Spark size={44} />
+      <div class="row" style={{ gap: '12px' }}><Spark size={48} /><Wordmark height={40} /></div>
       <div>
-        <h1>Welcome to genie</h1>
+        <h1>Welcome back</h1>
         <p class="muted" style={{ margin: 0 }}>Read a passport once. Fill the visa form in seconds.</p>
       </div>
       <div class="field" style={{ marginTop: '14px' }}><label for="le">Email</label><input id="le" type="email" autoComplete="username" value={email} onInput={(e) => setEmail(e.currentTarget.value)} required /></div>

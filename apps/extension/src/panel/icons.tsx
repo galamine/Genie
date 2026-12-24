@@ -1,5 +1,7 @@
 // Small outline icon set (24px grid, 1.8 stroke), lucide-style. No icon font: keeps the extension offline-safe.
 import type { SVGAttributes } from 'preact';
+import tileUrl from '../../../../brand/svg/genie-tile.svg';
+import wordmarkUrl from '../../../../brand/svg/genie-wordmark.svg';
 
 const paths: Record<string, string[]> = {
   check: ['M20 6 9 17l-5-5'],
@@ -30,22 +32,25 @@ export function Icon({ name, size = 16, ...rest }: { name: keyof typeof paths; s
   );
 }
 
-/** The Genie mark: a gold lamp spark on an ink tile. */
-export function Spark({ size = 28 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-      <rect width="24" height="24" rx="7.5" fill="var(--ink)" />
-      <path d="M12 4.2 13.7 10.3 19.8 12 13.7 13.7 12 19.8 10.3 13.7 4.2 12 10.3 10.3Z" fill="var(--gold)" />
-      <circle cx="17.6" cy="6.4" r="1.1" fill="var(--gold)" opacity=".75" />
-    </svg>
-  );
-}
+// Brand geometry from brand/build.mjs (keep in sync: run `node brand/build.mjs` and copy the sparkle body here).
+const SPARKLE = (
+  <>
+    <path d="M0 -31Q3.6 -3.6 22.5 0Q3.6 3.6 0 31Q-3.6 3.6 -22.5 0Q-3.6 -3.6 0 -31Z" />
+    <circle cx="0" cy="-27.1" r="5.4" /><circle cx="18.6" cy="0" r="5.4" /><circle cx="0" cy="27.1" r="5.4" /><circle cx="-18.6" cy="0" r="5.4" /><circle cx="0" cy="0" r="5" />
+  </>
+);
 
-/** Just the spark glyph, for buttons. */
+/** The Genie app tile, straight from the generated brand assets. */
+export const Spark = ({ size = 28 }: { size?: number }) => <img src={tileUrl} width={size} height={size} alt="" />;
+
+/** The custom genie wordmark. */
+export const Wordmark = ({ height = 24 }: { height?: number }) => <img src={wordmarkUrl} height={height} alt="genie" style={{ display: 'block' }} />;
+
+/** The sparkle alone (inherits currentColor), for buttons and chips. */
 export function SparkGlyph({ size = 16 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 2.5 14.2 9.8 21.5 12 14.2 14.2 12 21.5 9.8 14.2 2.5 12 9.8 9.8Z" fill="currentColor" />
+    <svg width={size} height={size} viewBox="-27 -33 54 66" aria-hidden="true">
+      <g fill="currentColor">{SPARKLE}</g>
     </svg>
   );
 }
