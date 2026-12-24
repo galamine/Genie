@@ -1,5 +1,5 @@
 // Small outline icon set (24px grid, 1.8 stroke), lucide-style. No icon font: keeps the extension offline-safe.
-import type { JSX } from 'preact';
+import type { SVGAttributes } from 'preact';
 
 const paths: Record<string, string[]> = {
   check: ['M20 6 9 17l-5-5'],
@@ -22,7 +22,7 @@ const paths: Record<string, string[]> = {
   scan: ['M3 7V5a2 2 0 0 1 2-2h2', 'M17 3h2a2 2 0 0 1 2 2v2', 'M21 17v2a2 2 0 0 1-2 2h-2', 'M7 21H5a2 2 0 0 1-2-2v-2', 'M7 12h10'],
 };
 
-export function Icon({ name, size = 16, ...rest }: { name: keyof typeof paths; size?: number } & JSX.SVGAttributes<SVGSVGElement>) {
+export function Icon({ name, size = 16, ...rest }: { name: keyof typeof paths; size?: number } & SVGAttributes<SVGSVGElement>) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" {...rest}>
       {paths[name].map((d) => <path d={d} />)}

@@ -3,15 +3,25 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { omanEvisa } from '../portals/oman-evisa';
 import type { FieldResult, FillSource } from '../portals/types';
 import * as api from './api';
+import { Icon, Spark, SparkGlyph } from './icons';
 import { compressImage } from './image';
-import { applyEdit, blockers, effectiveStatus, surnameChoice } from './logic';
+import { applyEdit, blockers, effectiveStatus, surnameChoice, type UiStatus } from './logic';
 import { detect, runFill, scan, type Detection } from './portal-bridge';
 import { clearApplicant, EMPTY_APPLICANT, loadAll, saveApplicant, saveAuth, saveSettings, type Applicant, type Auth, type Settings } from './store';
 
 const adapter = omanEvisa;
 const VERSION = chrome.runtime.getManifest().version;
-const COUNTRIES: [string, string][] = [['OMN', 'OMAN'], ['IND', 'INDIA'], ['ARE', 'UNITED ARAB EMIRATES'], ['SAU', 'SAUDI ARABIA'], ['QAT', 'QATAR'], ['KWT', 'KUWAIT'], ['BHR', 'BAHRAIN'], ['PAK', 'PAKISTAN'], ['BGD', 'BANGLADESH'], ['LKA', 'SRI LANKA'], ['NPL', 'NEPAL'], ['PHL', 'PHILIPPINES'], ['GBR', 'UNITED KINGDOM'], ['USA', 'UNITED STATES']];
+const COUNTRIES: [string, string][] = [['OMN', 'Oman'], ['IND', 'India'], ['ARE', 'United Arab Emirates'], ['SAU', 'Saudi Arabia'], ['QAT', 'Qatar'], ['KWT', 'Kuwait'], ['BHR', 'Bahrain'], ['PAK', 'Pakistan'], ['BGD', 'Bangladesh'], ['LKA', 'Sri Lanka'], ['NPL', 'Nepal'], ['PHL', 'Philippines'], ['GBR', 'United Kingdom'], ['USA', 'United States']];
+const PHONE_CODES = ['+91', '+968', '+971', '+92', '+880', '+94', '+977', '+63'];
 const HIDDEN_IN_REVIEW: ProfileKey[] = ['address'];
+const COUNTRY_KEYS = ['nationality', 'issuingCountry', 'countryOfBirth'];
+
+const STATUS_UI: Record<UiStatus, { chip: string; word: string; icon: 'check' | 'alert' | 'minus'; cls: string }> = {
+  verified: { chip: 'chip-ok', word: 'Verified', icon: 'check', cls: 's-ok' },
+  review: { chip: 'chip-warn', word: 'Check', icon: 'minus', cls: 's-warn' },
+  flagged: { chip: 'chip-bad', word: 'Needs you', icon: 'alert', cls: 's-bad' },
+  ok: { chip: 'chip-info', word: 'Edited', icon: 'check', cls: 's-edit' },
+};
 
 export function App() {
   const [ready, setReady] = useState(false);
@@ -28,16 +38,13 @@ export function App() {
   const stopRef = useRef(false);
 
   useEffect(() => { loadAll().then((s) => { setAuth(s.auth); setSettings(s.settings); setA(s.applicant); setReady(true); }); }, []);
-
   const update = useCallback((next: Applicant) => { setA(next); saveApplicant(next); }, []);
 
-  // Kill switch: block filling on builds older than the server's minimum.
   useEffect(() => {
     if (!settings) return;
     api.health(settings.apiUrl).then((h) => setUpdateRequired(api.versionLt(VERSION, h.minExtensionVersion) ? h.minExtensionVersion : null)).catch(() => {});
   }, [settings?.apiUrl]);
 
-  // Keep the detected portal step fresh (tab switches, navigation, reloads).
   useEffect(() => {
     const refresh = () => detect(adapter).then(setDet).catch(() => setDet(null));
     refresh();
@@ -56,18 +63,15 @@ export function App() {
     if (e instanceof api.ApiError && e.status === 401) { saveAuth(null); setAuth(null); setError(`${e.message}. Your applicant data is kept.`); }
     else setError(e instanceof Error ? e.message : String(e));
   };
-
   const newApplicant = () => {
     if (a.profile && !confirm(`This clears ${a.profile.givenNames ?? ''} ${a.profile.surname ?? ''}'s data. Continue?`)) return;
     update(EMPTY_APPLICANT); setResults(null); setError(null);
   };
-
   const setImage = async (k: 'front' | 'last', file: Blob | undefined) => {
     if (!file) return;
     setError(null);
     try { update({ ...a, images: { ...a.images, [k]: await compressImage(file) } }); } catch (e) { setError((e as Error).message); }
   };
-
   const doExtract = async () => {
     if (!a.images.front || !a.images.last) return;
     setBusy('Reading passport…'); setError(null);
@@ -92,7 +96,6 @@ export function App() {
     setFilling(false);
     api.telemetry(settings.apiUrl, auth.token, { portal: adapter.id, step: step.key, extensionVersion: VERSION, results: items.map((i) => ({ field: i.id, outcome: i.outcome })) });
   };
-
   const doScan = async () => {
     if (!det) return;
     const dump = await scan(det.tabId);
@@ -105,173 +108,270 @@ export function App() {
   const keys = PROFILE_KEYS.filter((k) => !HIDDEN_IN_REVIEW.includes(k) && a.status[k]);
   const flaggedKeys = keys.filter((k) => effectiveStatus(a, k)?.status === 'flagged');
   const otherKeys = keys.filter((k) => !flaggedKeys.includes(k));
+  const contactOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a.extra.email) && /^\d{7,12}$/.test(a.extra.phone);
+  const firstName = auth.user.email.split('@')[0].split(/[._-]/)[0];
+
+  // Stepper: Passport → Check → Fill
+  const stage = !a.result ? 0 : flaggedKeys.length > 0 || !contactOk ? 1 : 2;
+  const filledStep2 = results?.step === '2' && results.end === 'done';
 
   return (
     <>
-      <div class="head">
-        <div class="logo">G</div><b>Genie</b><span class="muted">· {adapter.name} · v{VERSION}</span>
-        <div class="who">{auth.user.email}<br /><a onClick={() => setShowSettings(!showSettings)}>settings</a> · <a onClick={logout}>log out</a></div>
-      </div>
-      {a.profile && (
-        <div class="applicant">
-          <span>Applicant: <b>{a.profile.givenNames} {a.profile.surname ?? ''}</b> · {a.profile.passportNumber}</span>
-          <button class="btn small" onClick={newApplicant}>New applicant</button>
+      <header class="top">
+        <Spark size={30} />
+        <div>
+          <div class="word">genie</div>
+          <div class="meta">Hi {firstName} · {adapter.name}</div>
         </div>
-      )}
-      {updateRequired && <div class="banner err">This Genie version is out of date. Update to v{updateRequired} or newer before filling.</div>}
-      {error && <div class="banner err">{error} <a onClick={() => setError(null)}>dismiss</a></div>}
+        <div class="actions">
+          <button class="icon-btn" aria-label="Settings" title="Settings" onClick={() => setShowSettings(!showSettings)}><Icon name="sliders" /></button>
+          <button class="icon-btn" aria-label="Log out" title="Log out" onClick={logout}><Icon name="logout" /></button>
+        </div>
+      </header>
 
-      <div class="body">
-        {showSettings && <SettingsBox settings={settings} onChange={(s) => { setSettings(s); saveSettings(s); }} onScan={det?.onPortal ? doScan : undefined} />}
+      <main class="scroll">
+        {updateRequired && <Banner kind="bad">This Genie version is out of date. Update to v{updateRequired} or newer before filling.</Banner>}
+        {error && <Banner kind="bad" onClose={() => setError(null)}>{error}</Banner>}
+        {showSettings && <SettingsCard settings={settings} onChange={(s) => { setSettings(s); saveSettings(s); }} onScan={det?.onPortal ? doScan : undefined} />}
 
-        <section>
-          <h4>① Passport images</h4>
-          {a.result ? (
-            <div class="muted">Extracted ✓ <a onClick={() => update({ ...a, result: null, profile: null, status: {}, confirmed: [] })}>re-upload</a></div>
+        {/* Hero: the current applicant */}
+        <section class="hero">
+          {a.profile ? (
+            <>
+              <div class="row">
+                <span class="label">Applicant</span>
+                <span class="grow" />
+                {counts.flagged > 0 ? <span class="chip chip-dark"><Icon name="alert" size={12} />{counts.flagged} need you</span> : <span class="chip chip-gold"><SparkGlyph size={11} />Ready</span>}
+              </div>
+              <div class="name">{[a.profile.givenNames, a.profile.surname].filter(Boolean).join(' ') || 'Unnamed'}</div>
+              <div class="num">{a.profile.passportNumber ?? '—'} · {a.profile.nationality ?? '—'}</div>
+              <div class="btns">
+                <button class="btn btn-sm" onClick={newApplicant}><Icon name="plus" size={14} />New applicant</button>
+                <button class="btn btn-sm" onClick={() => update({ ...a, result: null, profile: null, status: {}, confirmed: [] })}><Icon name="refresh" size={14} />Re-upload</button>
+              </div>
+            </>
           ) : (
             <>
-              <div class="drops">
-                <Drop label="Front page" src={a.images.front} onFile={(f) => setImage('front', f)} />
-                <Drop label="Last page" src={a.images.last} onFile={(f) => setImage('last', f)} />
-              </div>
-              {a.images.front && a.images.last && (
-                <div class="row" style={{ marginTop: '6px' }}>
-                  <button class="btn small" onClick={() => update({ ...a, images: { front: a.images.last, last: a.images.front } })}>⇄ Swap pages</button>
-                </div>
-              )}
-              <button class="btn primary" style={{ width: '100%', marginTop: '10px' }} disabled={!a.images.front || !a.images.last || !!busy} onClick={doExtract}>
-                {busy ?? 'Extract details'}
-              </button>
+              <span class="label">New applicant</span>
+              <div class="name">Add a passport</div>
+              <div class="num" style={{ fontFamily: 'var(--font)', letterSpacing: 0 }}>Front page and last page. Genie reads and checks them.</div>
             </>
           )}
-          {a.result?.warnings.map((w) => <div class="banner warn" style={{ margin: '6px 0 0' }}>{w}</div>)}
         </section>
+
+        <Stepper stage={stage} done={filledStep2} />
+
+        {!a.result && (
+          <section class="section">
+            <div class="section-head"><span class="section-title">Passport pages</span>
+              {a.images.front && a.images.last && <button class="link" onClick={() => update({ ...a, images: { front: a.images.last, last: a.images.front } })}><span class="row" style={{ gap: '4px' }}><Icon name="swap" size={13} />Swap</span></button>}
+            </div>
+            <div class="drops">
+              <Drop label="Front page" hint="Photo + MRZ lines" src={a.images.front} onFile={(f) => setImage('front', f)} />
+              <Drop label="Last page" hint="Parents + address" src={a.images.last} onFile={(f) => setImage('last', f)} />
+            </div>
+            <button class="btn btn-primary btn-block" style={{ marginTop: '12px' }} disabled={!a.images.front || !a.images.last || !!busy} onClick={doExtract}>
+              <span class="spark"><SparkGlyph /></span>{busy ?? 'Read passport'}
+            </button>
+            <p class="tiny" style={{ textAlign: 'center', margin: '8px 0 0' }}>JPG, PNG or WebP · drop, browse or paste</p>
+          </section>
+        )}
+
+        {a.result?.warnings.map((w) => <Banner kind="warn">{w}</Banner>)}
 
         {a.profile && (
           <>
-            <section>
-              <h4>② Check details{' '}
-                <span style={{ float: 'right' }}>
-                  {counts.flagged > 0 && <span class="pill flagged">{counts.flagged} flagged</span>}{' '}
-                  <span class="pill review">{counts.review} review</span>{' '}
-                  <span class="pill verified">{counts.verified} verified</span>
-                </span>
-              </h4>
-              {flaggedKeys.length === 0 && <div class="muted">Nothing flagged.</div>}
-              {flaggedKeys.map((k) => <Field k={k} a={a} update={update} />)}
-              <details open={flaggedKeys.length === 0}>
-                <summary class="muted" style={{ cursor: 'pointer', margin: '4px 0' }}>All fields ({otherKeys.length})</summary>
-                {otherKeys.map((k) => <Field k={k} a={a} update={update} />)}
-              </details>
+            {flaggedKeys.length > 0 && (
+              <section class="section">
+                <div class="section-head"><span class="section-title">Needs you</span><span class="chip chip-bad">{flaggedKeys.length}</span></div>
+                {flaggedKeys.map((k) => <AlertField k={k} a={a} update={update} />)}
+              </section>
+            )}
+
+            <section class="section">
+              <div class="card">
+                <div class="card-head"><Icon name="passport" />Passport details<span class="chip chip-ok">{counts.verified} verified</span></div>
+                <div class="list">{otherKeys.map((k) => <Item k={k} a={a} update={update} />)}</div>
+              </div>
             </section>
 
-            <section>
-              <h4>③ Contact (not on passport)</h4>
-              <div class="field"><label class="muted">Applicant email *</label>
-                <input class="input" value={a.extra.email} placeholder="name@example.com" onChange={(e) => update({ ...a, extra: { ...a.extra, email: e.currentTarget.value.trim() } })} />
-              </div>
-              <div class="field"><label class="muted">Applicant phone *</label>
-                <div class="row">
-                  <select class="input" style={{ width: '90px' }} value={a.extra.phoneCode} onChange={(e) => update({ ...a, extra: { ...a.extra, phoneCode: e.currentTarget.value } })}>
-                    {['+91', '+968', '+971', '+92', '+880', '+94', '+977', '+63'].map((c) => <option>{c}</option>)}
-                  </select>
-                  <input class="input" value={a.extra.phone} placeholder="9876543210" onChange={(e) => update({ ...a, extra: { ...a.extra, phone: e.currentTarget.value.replace(/\D/g, '') } })} />
+            <section class="section">
+              <div class="card">
+                <div class="card-head"><Icon name="mail" />Contact<span class={`chip ${contactOk ? 'chip-ok' : 'chip-warn'}`}>{contactOk ? 'Done' : 'Required'}</span></div>
+                <div class="list" style={{ padding: '6px 6px 2px' }}>
+                  <div class="field"><label for="email">Applicant email</label>
+                    <input id="email" type="email" value={a.extra.email} placeholder="name@example.com" onChange={(e) => update({ ...a, extra: { ...a.extra, email: e.currentTarget.value.trim() } })} />
+                  </div>
+                  <div class="field"><label for="phone">Applicant phone</label>
+                    <div class="phone">
+                      <select aria-label="Country code" value={a.extra.phoneCode} onChange={(e) => update({ ...a, extra: { ...a.extra, phoneCode: e.currentTarget.value } })}>
+                        {PHONE_CODES.map((c) => <option>{c}</option>)}
+                      </select>
+                      <input id="phone" inputMode="numeric" value={a.extra.phone} placeholder="9876543210" onChange={(e) => update({ ...a, extra: { ...a.extra, phone: e.currentTarget.value.replace(/\D/g, '') } })} />
+                    </div>
+                  </div>
                 </div>
               </div>
             </section>
 
-            <section>
-              <details>
-                <summary style={{ cursor: 'pointer' }}><b>④ Trip defaults</b> <span class="muted">{[settings.defaults.applying, settings.defaults.lastDest, settings.defaults.residence].join(' / ')}</span></summary>
-                {([['applying', 'Visa applying country'], ['lastDest', 'Last destination'], ['residence', 'Current residence']] as const).map(([k, label]) => (
-                  <div class="field"><label class="muted">{label}</label>
-                    <select class="input" value={settings.defaults[k]} onChange={(e) => { const s = { ...settings, defaults: { ...settings.defaults, [k]: e.currentTarget.value } }; setSettings(s); saveSettings(s); }}>
-                      {COUNTRIES.map(([iso, n]) => <option value={iso}>{n}</option>)}
-                    </select>
-                  </div>
-                ))}
-                <div class="muted">Saved for this browser. Applies to every applicant.</div>
+            <section class="section">
+              <details class="card">
+                <summary class="card-head" style={{ padding: '10px' }}><Icon name="plane" />Trip defaults<span class="chip chip-info">{settings.defaults.applying} · {settings.defaults.lastDest} · {settings.defaults.residence}</span><Icon name="chevron" /></summary>
+                <div class="list">
+                  {([['applying', 'Applying for'], ['lastDest', 'Last destination'], ['residence', 'Lives in']] as const).map(([k, label]) => (
+                    <div class="item"><span class="k">{label}</span>
+                      <span class="v"><select value={settings.defaults[k]} onChange={(e) => { const s = { ...settings, defaults: { ...settings.defaults, [k]: e.currentTarget.value } }; setSettings(s); saveSettings(s); }}>
+                        {COUNTRIES.map(([iso, n]) => <option value={iso}>{n}</option>)}
+                      </select></span>
+                    </div>
+                  ))}
+                </div>
+                <p class="tiny" style={{ margin: '8px 10px 4px' }}>Saved on this browser for every applicant.</p>
               </details>
             </section>
           </>
         )}
-      </div>
+      </main>
 
       {a.profile && (
-        <div class="footer">
-          {!det?.onPortal ? <div class="muted">Open the Oman eVisa portal in this window to fill.</div>
-            : !step ? <div class="muted">Portal is open, but this page has nothing Genie fills. Go to “Travel Document Details” or “Additional Details”.</div>
-            : (
-              <>
-                <div class="muted">Portal is on: <b>{step.title}</b></div>
-                {det.missing.length > 0 && <div class="banner warn" style={{ margin: '4px 0' }}>Genie may be outdated for this page: {det.missing.length} expected field(s) missing ({det.missing.slice(0, 3).join(', ')}…).</div>}
-                {det.dialog && <div class="banner warn" style={{ margin: '4px 0' }}>The portal is showing a message (“{det.dialog}”). Close it first.</div>}
-                {stepBlockers.length > 0 && <div class="blockers"><b>Fix before filling:</b>{stepBlockers.map((b) => <div>• {b}</div>)}</div>}
-                <div class="row">
-                  <button class="btn primary" style={{ flex: 1 }} disabled={filling || stepBlockers.length > 0 || !!updateRequired || !!det.dialog} onClick={doFill}>
-                    {filling ? 'Filling…' : `Fill: ${step.title}`}
-                  </button>
-                  {filling && <button class="btn danger" onClick={() => { stopRef.current = true; }}>Stop</button>}
-                </div>
-                <div class="muted" style={{ marginTop: '4px' }}>Genie never clicks Next. Check the page, then press Next yourself.</div>
-              </>
-            )}
-          {results && (
-            <ul class="results">
-              {results.items.map((r) => <li>{r.outcome === 'filled' ? '✅' : r.outcome === 'skipped' ? '➖' : '⚠️'} <b>{r.label}</b> <span class="muted">{r.detail}</span></li>)}
-              {results.end === 'reloaded' && <li>⚠️ <b>Page reloaded</b> <span class="muted">stopped. Press Fill again (safe: it overwrites).</span></li>}
-              {results.end === 'stopped' && <li>⏹ <b>Stopped</b></li>}
-            </ul>
+        <footer class="dock">
+          {!det?.onPortal ? (
+            <div class="empty"><span class="ic"><Icon name="globe" /></span><span>Open the <b>Oman eVisa portal</b> in this window. Genie fills the page you're on.</span></div>
+          ) : !step ? (
+            <div class="empty"><span class="ic"><Icon name="scan" /></span><span>Nothing to fill on this page. Go to <b>Travel Document Details</b> or <b>Additional Details</b>.</span></div>
+          ) : (
+            <>
+              <div class="where"><span class="chip chip-info"><Icon name="globe" size={12} />On portal</span><b>{step.title}</b></div>
+              {det.missing.length > 0 && <Banner kind="warn">Genie may be outdated for this page: {det.missing.length} expected field(s) are missing.</Banner>}
+              {det.dialog && <Banner kind="warn">The portal is showing a message (“{det.dialog}”). Close it first.</Banner>}
+              {stepBlockers.length > 0 && <div class="blockers"><b>Fix before filling</b>{stepBlockers.map((b) => <div>· {b}</div>)}</div>}
+              <div class="row">
+                <button class="btn btn-primary btn-block" disabled={filling || stepBlockers.length > 0 || !!updateRequired || !!det.dialog} onClick={doFill}>
+                  <span class="spark"><SparkGlyph /></span>{filling ? 'Filling…' : `Fill ${step.title.toLowerCase()}`}
+                </button>
+                {filling && <button class="btn btn-light" onClick={() => { stopRef.current = true; }}><Icon name="stop" size={14} />Stop</button>}
+              </div>
+              <p class="tiny hint">Genie never presses Next. Check the page, then continue yourself.</p>
+            </>
           )}
-        </div>
+          {results && results.items.length > 0 && <Timeline results={results} />}
+        </footer>
       )}
     </>
   );
 }
 
-function Field({ k, a, update }: { k: ProfileKey; a: Applicant; update: (x: Applicant) => void }) {
-  const s = effectiveStatus(a, k);
-  const raw = a.profile![k];
-  const shown = raw == null ? '' : /^date/.test(k) ? isoToDmy(String(raw)) : String(raw);
-  const pillText = { verified: '✓ verified', review: '● review', flagged: '✕ flagged', ok: '✓ ok' };
+function Stepper({ stage, done }: { stage: number; done: boolean }) {
+  const steps = ['Passport', 'Check', 'Fill'];
   return (
-    <div class="field">
-      <div class="top"><label class="muted">{FIELD_LABELS[k]}</label>{s && <span class={`pill ${s.status}`} title={s.reason}>{pillText[s.status]}</span>}</div>
-      {k === 'maritalStatus' ? (
-        <select class="input" value={shown || 'Single'} onChange={(e) => update(applyEdit(a, k, e.currentTarget.value))}><option>Single</option><option>Married</option></select>
-      ) : k === 'sex' ? (
-        <select class="input" value={shown} onChange={(e) => update(applyEdit(a, k, e.currentTarget.value))}><option value="">—</option><option value="M">M</option><option value="F">F</option><option value="X">X</option></select>
-      ) : (
-        <input class="input" value={shown} placeholder={/^date/.test(k) ? 'DD-MM-YYYY' : ['nationality', 'issuingCountry', 'countryOfBirth'].includes(k) ? 'ISO3, e.g. IND' : '—'}
-          onChange={(e) => update(applyEdit(a, k, e.currentTarget.value))} />
-      )}
-      {s?.status === 'flagged' ? (
-        <>
-          <div class="reason bad">{s.reason}</div>
-          <div class="row" style={{ marginTop: '3px', flexWrap: 'wrap' }}>
-            {k === 'surname' && !a.profile!.surname && (
-              <>
-                <button class="btn small" onClick={() => update(surnameChoice(a, 'last-given'))}>Use last given name</button>
-                <button class="btn small" onClick={() => update(surnameChoice(a, 'repeat'))}>Repeat given names</button>
-              </>
-            )}
-            {!(k === 'surname' && !a.profile!.surname) && <button class="btn small" onClick={() => update({ ...a, confirmed: [...a.confirmed, k] })}>Confirm as is</button>}
+    <div class="stepper" aria-label="Progress">
+      {steps.map((s, i) => {
+        const state = i < stage || (i === 2 && done) ? 'done' : i === stage ? 'now' : '';
+        return (
+          <div class={`step ${state}`}>
+            {i < steps.length - 1 && <span class="bar" />}
+            <span class="dot">{state === 'done' && <Icon name="check" size={12} stroke-width="3" />}</span>
+            <span class="lbl">{s}</span>
           </div>
-        </>
-      ) : s && <div class="reason">{s.reason}</div>}
+        );
+      })}
     </div>
   );
 }
 
-function Drop({ label, src, onFile }: { label: string; src: string | null; onFile: (f: Blob | undefined) => void }) {
+function Timeline({ results }: { results: { items: FieldResult[]; end?: string } }) {
+  const filled = results.items.filter((r) => r.outcome === 'filled').length;
+  return (
+    <>
+      <div class="row" style={{ marginTop: '12px' }}>
+        <span class="section-title" style={{ fontSize: '13px' }}>Fill results</span><span class="grow" />
+        <span class="tiny">{filled} of {results.items.length} filled</span>
+      </div>
+      <ul class="timeline">
+        {results.items.map((r) => (
+          <li class="enter">
+            <span class={`dot ${r.outcome === 'filled' ? 'ok' : r.outcome === 'skipped' ? 'skip' : 'bad'}`}>
+              <Icon name={r.outcome === 'filled' ? 'check' : r.outcome === 'skipped' ? 'minus' : 'alert'} size={11} stroke-width="3" />
+            </span>
+            <span><span class="lab">{r.label}</span><br /><span class="det">{r.detail}</span></span>
+          </li>
+        ))}
+        {results.end === 'reloaded' && <li><span class="dot bad"><Icon name="refresh" size={11} stroke-width="3" /></span><span><span class="lab">Page reloaded</span><br /><span class="det">Stopped. Press Fill again: it overwrites, so it's safe.</span></span></li>}
+        {results.end === 'stopped' && <li><span class="dot skip"><Icon name="stop" size={11} stroke-width="3" /></span><span><span class="lab">Stopped</span></span></li>}
+        {results.end === 'done' && <li><span class="dot gold"><SparkGlyph size={11} /></span><span><span class="lab">Done</span><br /><span class="det">Check the page, then press Next on the portal.</span></span></li>}
+      </ul>
+    </>
+  );
+}
+
+function valueOf(a: Applicant, k: ProfileKey) {
+  const raw = a.profile![k];
+  return raw == null ? '' : /^date/.test(k) ? isoToDmy(String(raw)) : String(raw);
+}
+const placeholderOf = (k: ProfileKey) => (/^date/.test(k) ? 'DD-MM-YYYY' : COUNTRY_KEYS.includes(k) ? 'ISO3, e.g. IND' : 'Add');
+
+function Editor({ k, a, update }: { k: ProfileKey; a: Applicant; update: (x: Applicant) => void }) {
+  const shown = valueOf(a, k);
+  const label = FIELD_LABELS[k];
+  if (k === 'maritalStatus') return <select aria-label={label} value={shown || 'Single'} onChange={(e) => update(applyEdit(a, k, e.currentTarget.value))}><option>Single</option><option>Married</option></select>;
+  if (k === 'sex') return <select aria-label={label} value={shown} onChange={(e) => update(applyEdit(a, k, e.currentTarget.value))}><option value="">—</option><option value="M">Male</option><option value="F">Female</option><option value="X">X</option></select>;
+  return <input aria-label={label} value={shown} placeholder={placeholderOf(k)} onChange={(e) => update(applyEdit(a, k, e.currentTarget.value))} />;
+}
+
+function Item({ k, a, update }: { k: ProfileKey; a: Applicant; update: (x: Applicant) => void }) {
+  const s = effectiveStatus(a, k);
+  const ui = s ? STATUS_UI[s.status] : null;
+  return (
+    <div class="item">
+      <span class="k">{FIELD_LABELS[k]}</span>
+      <span class="v"><Editor k={k} a={a} update={update} /></span>
+      <span class={`s ${ui?.cls ?? ''}`} title={s ? `${ui!.word}: ${s.reason}` : ''}>{ui && <Icon name={ui.icon} size={14} stroke-width="2.4" />}</span>
+    </div>
+  );
+}
+
+function AlertField({ k, a, update }: { k: ProfileKey; a: Applicant; update: (x: Applicant) => void }) {
+  const s = effectiveStatus(a, k)!;
+  const noSurname = k === 'surname' && !a.profile!.surname;
+  return (
+    <div class="alert-card">
+      <div class="t"><Icon name="alert" size={15} />{FIELD_LABELS[k]}<span class="chip chip-bad">Needs you</span></div>
+      <div class="why">{s.reason}</div>
+      <Editor k={k} a={a} update={update} />
+      <div class="acts">
+        {noSurname ? (
+          <>
+            <button class="btn btn-soft btn-sm" onClick={() => update(surnameChoice(a, 'last-given'))}>Use last given name</button>
+            <button class="btn btn-soft btn-sm" onClick={() => update(surnameChoice(a, 'repeat'))}>Repeat given names</button>
+          </>
+        ) : <button class="btn btn-soft btn-sm" onClick={() => update({ ...a, confirmed: [...a.confirmed, k] })}><Icon name="check" size={13} />Confirm as is</button>}
+      </div>
+    </div>
+  );
+}
+
+function Drop({ label, hint, src, onFile }: { label: string; hint: string; src: string | null; onFile: (f: Blob | undefined) => void }) {
   return (
     <label class={`drop ${src ? 'has' : ''}`} tabIndex={0}
       onPaste={(e) => onFile([...(e.clipboardData?.items ?? [])].find((i) => i.type.startsWith('image/'))?.getAsFile() ?? undefined)}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => { e.preventDefault(); onFile(e.dataTransfer?.files[0]); }}>
-      {src ? <img src={src} alt={label} /> : <div><b>{label}</b><div class="muted">drop · browse · click + Ctrl+V<br />JPG / PNG / WebP</div></div>}
-      <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => onFile(e.currentTarget.files?.[0])} />
+      {src ? (
+        <><img src={src} alt={label} /><span class="tag chip chip-dark"><Icon name="check" size={11} />{label}</span></>
+      ) : (
+        <div><span class="ic"><Icon name="upload" /></span><div style={{ fontWeight: 650 }}>{label}</div><div class="tiny">{hint}</div></div>
+      )}
+      <input type="file" accept="image/jpeg,image/png,image/webp" aria-label={label} onChange={(e) => onFile(e.currentTarget.files?.[0])} />
     </label>
+  );
+}
+
+function Banner({ kind, children, onClose }: { kind: 'bad' | 'warn'; children: preact.ComponentChildren; onClose?: () => void }) {
+  return (
+    <div class={`banner banner-${kind}`} role={kind === 'bad' ? 'alert' : undefined}>
+      <Icon name="alert" size={15} /><span>{children}</span>
+      {onClose && <button class="x" aria-label="Dismiss" onClick={onClose}><Icon name="x" size={14} /></button>}
+    </div>
   );
 }
 
@@ -286,26 +386,32 @@ function Login({ settings, onLogin, onSettings }: { settings: Settings; onLogin:
   };
   return (
     <form class="login" onSubmit={submit}>
-      <div class="row" style={{ marginBottom: '12px' }}><div class="logo">G</div><b style={{ fontSize: '16px' }}>Genie</b><span class="muted">by Galamane</span></div>
-      <input class="input" style={{ marginBottom: '8px' }} type="email" placeholder="Email" value={email} onInput={(e) => setEmail(e.currentTarget.value)} required />
-      <input class="input" style={{ marginBottom: '12px' }} type="password" placeholder="Password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} required />
-      {err && <div class="banner err" style={{ margin: '0 0 8px' }}>{err}</div>}
-      <button class="btn primary" style={{ width: '100%' }} disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-      <details style={{ marginTop: '16px' }}>
-        <summary class="muted" style={{ cursor: 'pointer' }}>Server</summary>
-        <input class="input" value={settings.apiUrl} onChange={(e) => onSettings({ ...settings, apiUrl: e.currentTarget.value.trim() })} />
+      <Spark size={44} />
+      <div>
+        <h1>Welcome to genie</h1>
+        <p class="muted" style={{ margin: 0 }}>Read a passport once. Fill the visa form in seconds.</p>
+      </div>
+      <div class="field" style={{ marginTop: '14px' }}><label for="le">Email</label><input id="le" type="email" autoComplete="username" value={email} onInput={(e) => setEmail(e.currentTarget.value)} required /></div>
+      <div class="field"><label for="lp">Password</label><input id="lp" type="password" autoComplete="current-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} required /></div>
+      {err && <Banner kind="bad">{err}</Banner>}
+      <button class="btn btn-primary btn-block" style={{ marginTop: '6px' }} disabled={busy}><span class="spark"><SparkGlyph /></span>{busy ? 'Signing in…' : 'Sign in'}</button>
+      <details class="foot">
+        <summary class="tiny">Server · {settings.apiUrl.replace(/^https?:\/\//, '')}</summary>
+        <div class="field" style={{ marginTop: '6px' }}><input aria-label="Server URL" value={settings.apiUrl} onChange={(e) => onSettings({ ...settings, apiUrl: e.currentTarget.value.trim() })} /></div>
       </details>
+      <p class="tiny" style={{ textAlign: 'center', margin: 0 }}>by Galamane · v{VERSION}</p>
     </form>
   );
 }
 
-function SettingsBox({ settings, onChange, onScan }: { settings: Settings; onChange: (s: Settings) => void; onScan?: () => void }) {
+function SettingsCard({ settings, onChange, onScan }: { settings: Settings; onChange: (s: Settings) => void; onScan?: () => void }) {
   return (
-    <section style={{ border: '1px solid #eee', borderRadius: '8px', padding: '8px' }}>
-      <h4>Settings</h4>
-      <label class="muted">Server URL</label>
-      <input class="input" value={settings.apiUrl} onChange={(e) => onChange({ ...settings, apiUrl: e.currentTarget.value.trim() })} />
-      {onScan && <div style={{ marginTop: '8px' }}><button class="btn small" onClick={onScan}>Scan page fields (copy for support)</button></div>}
+    <section class="card" style={{ marginTop: '8px' }}>
+      <div class="card-head"><Icon name="sliders" />Settings<span class="chip chip-info">v{VERSION}</span></div>
+      <div class="list" style={{ padding: '6px 6px 8px' }}>
+        <div class="field"><label for="srv">Server URL</label><input id="srv" value={settings.apiUrl} onChange={(e) => onChange({ ...settings, apiUrl: e.currentTarget.value.trim() })} /></div>
+        {onScan && <div style={{ margin: '4px 6px 0' }}><button class="btn btn-soft btn-sm" onClick={onScan}><Icon name="copy" size={13} />Copy page fields for support</button></div>}
+      </div>
     </section>
   );
 }

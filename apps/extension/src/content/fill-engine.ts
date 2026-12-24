@@ -8,6 +8,13 @@ export interface FillRequest { id: string; label: string; kind: MatchKind; value
 
 const PHONE_ISO: Record<string, string> = { '+91': 'IND', '+968': 'OMN', '+971': 'ARE', '+92': 'PAK', '+880': 'BGD', '+94': 'LKA', '+977': 'NPL', '+63': 'PHL' };
 
+/** Brand moment on the portal: a gold ring that settles to a quiet one, so the operator sees what Genie filled. */
+function glow(el: HTMLElement) {
+  el.style.transition = 'box-shadow .6s ease';
+  el.style.boxShadow = '0 0 0 3px rgba(233,185,73,.85)';
+  setTimeout(() => { el.style.boxShadow = '0 0 0 2px rgba(233,185,73,.35)'; }, 900);
+}
+
 function fire(el: HTMLElement) {
   el.dispatchEvent(new Event('input', { bubbles: true }));
   el.dispatchEvent(new Event('change', { bubbles: true }));
@@ -54,7 +61,7 @@ export function fillField(req: FillRequest, doc: Document = document): FieldResu
     el.value = match.value;
     fire(el);
     if (el.value !== match.value) return { ...base, outcome: 'rejected', detail: 'portal reset the value' };
-    el.style.boxShadow = '0 0 0 2px #22c55e';
+    glow(el);
     return { ...base, outcome: 'filled', detail: match.text.trim() };
   }
 
@@ -65,7 +72,7 @@ export function fillField(req: FillRequest, doc: Document = document): FieldResu
   el.value = s.value;
   fire(el);
   if (el.value !== s.value) return { ...base, outcome: 'rejected', detail: `portal changed it to “${el.value}”` };
-  el.style.boxShadow = '0 0 0 2px #22c55e';
+  glow(el);
   return { ...base, outcome: 'filled', detail: s.removed ? `${s.value} (removed “${s.removed}”)` : s.value };
 }
 
