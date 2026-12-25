@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Profile } from '@genie/profile';
-import { applyEdit, blockers, canConfirm, effectiveStatus } from '../src/panel/logic';
+import { applyEdit, blockers, canConfirm, effectiveStatus, pageState, pageValues, startView, surnameChoice } from '../src/panel/logic';
+import { omanEvisa } from '../src/portals/oman-evisa';
 import type { Applicant } from '../src/panel/store';
 
 const TODAY = new Date('2026-12-24T00:00:00Z');
@@ -72,5 +73,42 @@ describe('empty fields cannot be confirmed', () => {
   });
   it.each(['issuingCountry', 'passportType'] as const)('clearing %s is flagged', (key) => {
     expect(applyEdit(applicant(), key, '', TODAY).status[key].status).toBe('flagged');
+  });
+});
+
+describe('empty surname choices', () => {
+  const single = applicant({
+    profile: { ...profile, surname: null, givenNames: 'MEERA LAKSHMI' },
+    status: { surname: { status: 'flagged', reason: '' }, givenNames: { status: 'verified', reason: 'Matches MRZ' } },
+  });
+  it('moving the last given name unverifies the shortened given names', () => {
+    const a = surnameChoice(single, 'last-given');
+    expect(a.profile).toMatchObject({ surname: 'LAKSHMI', givenNames: 'MEERA' });
+    expect(effectiveStatus(a, 'givenNames')?.status).toBe('ok');
+  });
+  it('repeating leaves the given names verified', () => {
+    const a = surnameChoice(single, 'repeat');
+    expect(a.profile).toMatchObject({ surname: 'MEERA LAKSHMI', givenNames: 'MEERA LAKSHMI' });
+    expect(effectiveStatus(a, 'givenNames')?.status).toBe('verified');
+  });
+});
+
+describe('steps', () => {
+  const read = { result: {} as Applicant['result'], extra: { email: 'a@example.com', phone: '9876543210', phoneCode: '+91' } };
+  it('opens on the first step with something left to do', () => {
+    expect(startView(applicant())).toBe(0);
+    expect(startView(applicant({ ...read, status: { surname: { status: 'flagged', reason: '' } } }))).toBe(1);
+    expect(startView(applicant({ ...read, extra: { email: '', phone: '', phoneCode: '+91' } }))).toBe(1);
+    expect(startView(applicant(read))).toBe(2);
+  });
+  it('knows when a filled page is out of date', () => {
+    const step = omanEvisa.steps[0], defaults = { applying: 'OMN', lastDest: 'OMN', residence: 'IND' };
+    const now = pageValues(step, { profile, extra: read.extra, defaults });
+    const ok = { items: [{ id: 'x', label: 'X', outcome: 'filled' as const }], end: 'done' as const, values: now };
+    expect(pageState(undefined, now)).toBe('todo');
+    expect(pageState(ok, now)).toBe('filled');
+    expect(pageState({ ...ok, end: 'stopped' }, now)).toBe('problems');
+    expect(pageState({ ...ok, items: [{ id: 'x', label: 'X', outcome: 'rejected' }] }, now)).toBe('problems');
+    expect(pageState(ok, pageValues(step, { profile: { ...profile, passportNumber: 'A1' }, extra: read.extra, defaults }))).toBe('changed');
   });
 });

@@ -5,11 +5,14 @@
  *                           on "New applicant" and on logout. Survives portal reloads and panel close/reopen.
  */
 import type { ExtractResponse, FieldStatus, Profile } from '@genie/profile';
+import type { FieldResult } from '../portals/types';
 
 declare const __GENIE_API_URL__: string;
 
 export interface Auth { token: string; user: { email: string; role: string; org: string | null } }
 export interface Settings { apiUrl: string; defaults: { applying: string; lastDest: string; residence: string } }
+/** Outcome of the last fill of one portal page. `values` is what was sent, to notice later edits. */
+export interface PageFill { items: FieldResult[]; end?: 'done' | 'stopped' | 'reloaded'; values: string }
 export interface Applicant {
   images: { front: string | null; last: string | null };   // compressed JPEG data URLs
   result: ExtractResponse | null;
@@ -17,6 +20,7 @@ export interface Applicant {
   status: Record<string, FieldStatus | { status: 'ok'; reason: string }>;
   confirmed: string[];
   extra: { email: string; phone: string; phoneCode: string };
+  fills?: Record<string, PageFill>;                          // by portal step key
 }
 
 export const DEFAULT_SETTINGS: Settings = {

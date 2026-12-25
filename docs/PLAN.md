@@ -29,7 +29,10 @@ The first portal adapter is the Royal Oman Police eVisa portal (`evisa.rop.gov.o
 - An expiry under 6 months away is `flagged` (can be confirmed).
 - Names come from the printed page. The MRZ only checks them (it truncates at 39 characters).
 
-## Panel layout (chosen from prototype, 2026-12-24)
+## Panel layout (changed 2026-12-25)
+**One step at a time**: Passport → Check → Fill, with the progress line as navigation. Check shows a red count while anything is flagged. Fill shows one card per portal page with its own results, and says so when details were edited after a fill. This replaced the single scroll below.
+
+### First layout (2026-12-24, replaced)
 Variant **B: single scroll**: ① passport images → ② check details (flagged first, then all fields collapsed) → ③ contact → ④ trip defaults (collapsed), with a **sticky footer** showing the detected portal step and the "Fill: <step>" button, blockers and results.
 
 ### Reading a passport (chosen from prototype, 2026-12-25)
