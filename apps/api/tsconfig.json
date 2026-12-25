@@ -1,1 +1,1 @@
-{ "extends": "../../tsconfig.base.json", "compilerOptions": { "types": ["node"], "allowImportingTsExtensions": true }, "include": ["api", "lib", "scripts"] }
+{ "extends": "../../tsconfig.base.json", "compilerOptions": { "types": ["node"], "allowImportingTsExtensions": true }, "include": ["api", "lib", "scripts", "test"] }

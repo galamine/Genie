@@ -21,8 +21,9 @@ export const POST = handle(async (req) => {
   if (!ok) throw new HttpError(401, 'LOGIN_FAILED');
 
   const [org] = user.orgId ? await db().select().from(schema.orgs).where(eq(schema.orgs.id, user.orgId)).limit(1) : [];
+  if (org && !org.active) throw new HttpError(401, 'ACCOUNT_DISABLED');
   return json(req, {
     token: await signToken(user.id),
-    user: { email: user.email, role: user.role, org: org?.name ?? null },
+    user: { name: user.name, email: user.email, role: user.role, org: org?.name ?? null },
   });
 });

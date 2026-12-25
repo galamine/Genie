@@ -12,4 +12,6 @@ export function db() {
   }
   return _db;
 }
+/** Tests only: use another Postgres (in-memory) in place of Neon. */
+export const setDb = (other: unknown) => { _db = other as typeof _db; };
 export { schema };

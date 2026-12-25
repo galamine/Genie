@@ -13,7 +13,8 @@ The full plan and decisions are in [docs/PLAN.md](docs/PLAN.md).
 ## Repo layout
 
 ```
-apps/api/            Vercel Functions: api/auth/login, api/extract, api/health, api/telemetry
+apps/api/            Vercel Functions: api/auth/login, api/extract, api/health, api/telemetry, api/company, api/admin
+apps/api/public/     admin portal (plain HTML, CSS and JavaScript)
 apps/api/lib/        gemini.ts (extraction), verify.ts (MRZ + rules), schema.ts (Drizzle), http.ts
 apps/api/scripts/    user-add.ts (create users), extract-sample.ts (try Gemini on local scans)
 apps/extension/src/  panel/ (Preact UI), content/ (fill engine), portals/oman-evisa.ts (field map)
@@ -44,7 +45,19 @@ npm run typecheck
    ```powershell
    node --env-file=apps/api/.env --import tsx apps/api/scripts/user-add.ts --email operator@example.com --org "Galamane" --role org_admin
    ```
-5. Deploy: import the repo in Vercel with **Root Directory = `apps/api`**, and set the same environment variables there. Note the deployment URL, e.g. `https://genie-api.vercel.app`.
+5. Deploy (create the tables first, step 3, whenever the schema changes): import the repo in Vercel with **Root Directory = `apps/api`**, and set the same environment variables there. Note the deployment URL, e.g. `https://genie-api.vercel.app`.
+
+### Companies, people and invite codes
+
+The **admin portal** is the home page of the API address. Only a Genie admin can sign in. It lists every company with its team and passport reads, and can create or cancel invite codes, set a monthly limit, change roles, and turn a person or a whole company off. It never shows passport data, because none is stored.
+
+Make someone a Genie admin (their password stays the same). This can only be done with database access:
+
+```powershell
+node --env-file=apps/api/.env --import tsx apps/api/scripts/user-role.ts --email admin@example.com --role genie_admin
+```
+
+To add a customer: portal → **New invite code** → send the code. In the extension they choose **Have an invite code? Sign up**. For a new company, the first person fills in the company profile and becomes its admin; everyone after that joins as an operator. Codes last 7 days and are shown once.
 
 Optional: try extraction on your own scans without the extension. Put the images in `samples/` (git-ignored) and run:
 
@@ -84,6 +97,7 @@ Genie also runs on `file:///` pages. In `chrome://extensions` → Genie → **De
 | Command | What it checks |
 |---|---|
 | `npm test` | MRZ / verification rules (Vitest), and the fill engine filling the anonymised step 1 and 2 pages in headless Chromium |
+| `npx tsx apps/api/test/portal-smoke.ts samples` | Drives the admin portal in Chromium with an in-memory database |
 | `npm run smoke` | Loads the built extension in Chromium and drives the panel with a mocked API: login, upload, extract, review, edits, reload, new applicant |
 | `npm run fixtures -w @genie/extension -- <step1.html> <step2.html>` | Rebuilds the fixtures from saved portal pages. It removes all values and **refuses to write** if any original value is still present |
 
@@ -99,4 +113,4 @@ Genie also runs on `file:///` pages. In `chrome://extensions` → Genie → **De
 - Only Oman eVisa steps 1–2. The passport upload step and later steps are filled by hand.
 - The "(only in arabic)" name fields get Latin text, which the portal accepts for Indian passports. Arabic transliteration for other nationalities comes later.
 - The character rules for name and place fields are conservative (letters and spaces) until the portal's `validations.js` is confirmed.
-- No admin UI yet: users are created with the `user-add.ts` script. Forgot-password arrives with the final build.
+- Forgot-password arrives with the final build. Until then, run `user-add.ts` again for a new password.
