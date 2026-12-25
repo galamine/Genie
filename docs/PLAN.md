@@ -30,7 +30,7 @@ The first portal adapter is the Royal Oman Police eVisa portal (`evisa.rop.gov.o
 - Names come from the printed page. The MRZ only checks them (it truncates at 39 characters).
 
 ## Panel layout (chosen from prototype, 2026-12-24)
-Variant **B: single scroll**: ① passport images → ② check details (flagged first, then all fields collapsed) → ③ contact → ④ trip defaults (collapsed), with a **sticky footer** showing the detected portal step and the "Fill: <step>" button, blockers and results. The prototype is at `prototypes/side-panel/index.html` (throwaway).
+Variant **B: single scroll**: ① passport images → ② check details (flagged first, then all fields collapsed) → ③ contact → ④ trip defaults (collapsed), with a **sticky footer** showing the detected portal step and the "Fill: <step>" button, blockers and results.
 
 ## Panel and autofill rules
 - One applicant at a time.
