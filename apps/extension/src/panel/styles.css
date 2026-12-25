@@ -80,6 +80,30 @@ button, input, select { font: inherit; color: inherit; }
 .hero .btns { display: flex; gap: 8px; margin-top: 14px; }
 .hero .btns .btn { flex: 1; background: #fff; color: var(--ink); }
 
+/* Reading a passport: scan, then reveal */
+.reading { background: var(--ink); color: #fff; border-radius: var(--r-xl); padding: 14px; margin-top: 6px; }
+.scan { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; height: 150px; overflow: hidden; }
+.scan img { width: 100%; height: 150px; object-fit: cover; border-radius: var(--r-md); opacity: .7; }
+.beam { position: absolute; left: 0; right: 0; top: 0; height: 44px; border-bottom: 2px solid var(--gold); background: linear-gradient(transparent, rgba(233,185,73,.32)); animation: beam 2.2s ease-in-out infinite alternate; }
+.reading-status { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+.reading-title { font-size: 15px; font-weight: 700; }
+.reading-sub { font-size: 12px; color: rgba(255,255,255,.7); }
+.pulse { color: var(--gold); display: grid; animation: pulse 2.2s ease-in-out infinite; }
+.reveal { cursor: pointer; }
+.reveal ul { list-style: none; margin: 0; padding: 0; }
+.reveal li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.1); font-size: 12px; }
+.reveal li, .reveal-end { animation: rise .3s ease-out both; }
+.reveal .k { color: rgba(255,255,255,.65); flex: 0 0 84px; }
+.reveal .v { flex: 1; min-width: 0; font-weight: 650; overflow-wrap: anywhere; }
+.reveal .w { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.reveal .s-ok { color: #7fd6a8; } .reveal .s-warn { color: #f0c56a; } .reveal .s-bad { color: #ff9a9a; }
+.reveal-end { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 12px; font-weight: 650; }
+.reveal-end .glyph { color: var(--gold); display: grid; }
+.reveal-end .btn { background: #fff; color: var(--ink); }
+@keyframes beam { from { transform: translateY(-20px); } to { transform: translateY(106px); } }
+@keyframes pulse { 50% { transform: scale(1.2) rotate(90deg); } }
+@media (prefers-reduced-motion: reduce) { .beam { display: none; } .pulse, .reveal li, .reveal-end { animation: none; } }
+
 /* Stepper */
 .stepper { display: flex; align-items: flex-start; margin: 16px 2px 0; }
 .step { display: flex; flex-direction: column; align-items: flex-start; flex: 1; position: relative; }

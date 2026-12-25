@@ -32,6 +32,11 @@ The first portal adapter is the Royal Oman Police eVisa portal (`evisa.rop.gov.o
 ## Panel layout (chosen from prototype, 2026-12-24)
 Variant **B: single scroll**: ① passport images → ② check details (flagged first, then all fields collapsed) → ③ contact → ④ trip defaults (collapsed), with a **sticky footer** showing the detected portal step and the "Fill: <step>" button, blockers and results.
 
+### Reading a passport (chosen from prototype, 2026-12-25)
+Concept **C: scan, then reveal**. A gold beam sweeps the operator's own photos while the API works. Then six fields drop in with their real status and a count, and the panel continues to the check screen by itself (a click skips).
+- The API replies once, at the end, so the scan never shows a percentage or claims a check has passed.
+- A failed read stops the scan at once and shows the error card. Reduced-motion users get a still version.
+
 ## Panel and autofill rules
 - One applicant at a time.
 - 🔴 flagged fields block filling until edited or confirmed. 🟡 is advisory. Email and phone are required. Mother's name is required for step 2.

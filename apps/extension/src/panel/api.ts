@@ -7,9 +7,10 @@ async function call<T>(apiUrl: string, path: string, init: RequestInit & { token
   if (init.token) headers.set('authorization', `Bearer ${init.token}`);
   let res: Response;
   try {
-    res = await fetch(apiUrl.replace(/\/$/, '') + path, { signal: AbortSignal.timeout(75_000), ...init, headers });
+    res = await fetch(apiUrl.replace(/\/$/, '') + path, { signal: AbortSignal.timeout(120_000), ...init, headers });
   } catch (e) {
-    throw new GenieError((e as Error).name === 'TimeoutError' ? 'SERVICE_TIMEOUT' : 'OFFLINE');
+    // The server always answers within 60 s, so no reply by now means the connection.
+    throw new GenieError((e as Error).name === 'TimeoutError' ? 'SLOW_CONNECTION' : 'OFFLINE');
   }
   const body = await res.json().catch(() => null);
   if (!res.ok || !body) throw fromResponse(res.status, body ?? {});

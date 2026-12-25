@@ -29,6 +29,7 @@ export const ERRORS = {
   READ_FAILED: { title: 'The passport could not be read', help: 'Try again. If it keeps happening, retake the photos flat, sharp and without glare.', action: 'retry' },
   // General
   OFFLINE: { title: 'Cannot reach Genie', help: 'Check your internet connection, then try again. Your data is kept.', action: 'retry' },
+  SLOW_CONNECTION: { title: 'Your connection is too slow', help: 'The images could not be sent in time. Try another network, such as a phone hotspot, then try again. Your images are kept.', action: 'retry' },
   BAD_REQUEST: { title: 'Genie sent something the server did not accept', help: 'Reload the extension. If it happens again, send the details to Galamane.', action: 'support' },
   SERVER_ERROR: { title: 'Something went wrong on our side', help: 'Try again in a moment. If it keeps happening, send the details to Galamane.', action: 'retry' },
   UNEXPECTED: { title: 'Something went wrong in Genie', help: 'Close and reopen the panel. If it happens again, send the details to Galamane.', action: 'support' },

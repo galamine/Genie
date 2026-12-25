@@ -2,7 +2,7 @@
  * Vision extraction with Gemini (structured JSON output).
  * Images are passed inline and never stored. The model is set by GEMINI_MODEL (Flash tier by default).
  */
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { z } from 'zod';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable();
@@ -61,7 +61,7 @@ export interface ExtractUsage { tokensIn: number; tokensOut: number; model: stri
 
 export async function extractWithGemini(
   images: { data: Buffer; mimeType: string }[],
-  timeoutMs = 52_000,
+  { careful = false, timeoutMs = 52_000 }: { careful?: boolean; timeoutMs?: number } = {},
 ): Promise<{ raw: RawExtraction; usage: ExtractUsage }> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) throw new Error('GEMINI_API_KEY is not set');
@@ -84,6 +84,8 @@ export async function extractWithGemini(
       responseMimeType: 'application/json',
       responseJsonSchema: z.toJSONSchema(RawExtractionSchema),
       temperature: 0,
+      // Low thinking roughly halves the wait. The careful pass uses the model's default.
+      ...(careful ? {} : { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }),
     },
   });
 

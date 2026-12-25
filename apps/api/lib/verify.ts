@@ -19,6 +19,18 @@ const v = (reason: string): FieldStatus => ({ status: 'verified', reason });
 const r = (reason: string): FieldStatus => ({ status: 'review', reason });
 const f = (reason: string): FieldStatus => ({ status: 'flagged', reason });
 
+/**
+ * Models often miscount the long run of "<" near the end of line 2. Resize that run so the line is 44 long.
+ * Fillers count as zero, so the check digits still prove or disprove the line.
+ */
+export function repairLine2Filler(line: string | null | undefined): string | null {
+  const s = line?.toUpperCase().replace(/[«‹]/g, '<').replace(/[^A-Z0-9<]/g, '');
+  if (!s || s.length === 44 || Math.abs(s.length - 44) > 6) return line ?? null;
+  const m = s.match(/^([A-Z0-9<]{28}[A-Z0-9]*)(<{3,})([0-9<]?[0-9])$/);
+  const fill = m ? 44 - m[1].length - m[3].length : 0;
+  return m && fill > 0 ? m[1] + '<'.repeat(fill) + m[3] : line ?? null;
+}
+
 export function normalizeMrzLine(line: string | null | undefined): string | null {
   if (!line) return null;
   const s = line.toUpperCase().replace(/[«‹]/g, '<').replace(/\s+/g, '').replace(/[^A-Z0-9<]/g, '');
@@ -71,7 +83,7 @@ export function verify(raw: RawExtraction, today = new Date()): VerifyResult {
 
   // ---- MRZ ----
   const line1 = normalizeMrzLine(d.mrz_line1);
-  const line2 = normalizeMrzLine(d.mrz_line2);
+  const line2 = normalizeMrzLine(repairLine2Filler(d.mrz_line2));
   let mrzPresent = false;
   let allDigitsValid = false;
   if (line1 && line2) {
