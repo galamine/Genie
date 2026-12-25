@@ -11,6 +11,7 @@ const profile = { surname: null, givenNames: 'RAHUL KRISHNAN', sex: 'M', dateOfB
 const v = (r) => ({ status: 'verified', reason: r });
 const status = { surname: { status: 'flagged', reason: 'No surname printed: choose how to fill Family Name' }, givenNames: v('Matches MRZ'), sex: v('Matches MRZ'), dateOfBirth: v('MRZ check digit OK'), placeOfBirth: { status: 'review', reason: 'Page only' }, countryOfBirth: { status: 'review', reason: 'Guessed from place of birth' }, nationality: v('Matches MRZ'), passportNumber: v('MRZ check digit OK'), passportType: v('Matches MRZ'), issuingCountry: v('Matches MRZ'), dateOfIssue: { status: 'review', reason: 'Page only' }, dateOfExpiry: v('MRZ check digit OK'), placeOfIssue: { status: 'review', reason: 'Page only' }, motherName: { status: 'review', reason: 'Last page' }, fatherName: { status: 'review', reason: 'Last page' }, maritalStatus: { status: 'review', reason: 'No spouse printed' } };
 let extractCalls = 0;
+let holdExtract = null; // a promise keeps the next successful extract waiting, so the scan can be checked
 let failWith = null; // { status, body } or { status, html } makes the next extract fail
 await ctx.route('**/api/**', async (route) => {
   const u = new URL(route.request().url());
@@ -18,6 +19,7 @@ await ctx.route('**/api/**', async (route) => {
     const f = failWith; failWith = null;
     return route.fulfill({ status: f.status, contentType: f.html ? 'text/html' : 'application/json', body: f.html ?? JSON.stringify(f.body) });
   }
+  if (holdExtract && u.pathname.endsWith('/extract')) await holdExtract;
   const body = u.pathname.endsWith('/login') ? { token: 'test-token', user: { email: 'operator@example.com', role: 'operator', org: 'Test Org' } }
     : u.pathname.endsWith('/health') ? { ok: true, minExtensionVersion: '0.0.0', latestExtensionVersion: '0.1.0' }
     : u.pathname.endsWith('/extract') ? (extractCalls++, { profile, status, pages: { front: 'data_page', last: 'last_page' }, warnings: [], mrz: { present: true, checkDigitsValid: true } })
@@ -78,8 +80,38 @@ await page.click('button:has-text("Sign in")');
 await page.waitForSelector('.drop.has');
 seen.imagesKept = await page.locator('.drop.has').count();
 seen.errorGone = (await card().count()) === 0;
+// Logging out mid-read: the late reply must not bring the applicant's data back.
+let release; holdExtract = new Promise((r) => { release = r; });
 await page.click('button:has-text("Read passport")');
+await page.waitForSelector('text=Reading your passport');
+await page.click('button[aria-label="Log out"]');
+await page.waitForSelector('form.login');
+const lateReply = page.waitForResponse('**/api/extract**');
+release(); await lateReply; await page.waitForTimeout(300);
+seen.lateReplyDropped = !(await page.evaluate(() => chrome.storage.session.get('applicant'))).applicant?.profile;
+await page.fill('input[type=email]', 'operator@example.com');
+await page.fill('input[type=password]', 'x');
+await page.click('button:has-text("Sign in")');
+await page.waitForSelector('text=Passport pages');
+await (await page.$$('input[type=file]'))[0].setInputFiles({ name: 'front.png', mimeType: 'image/png', buffer: png });
+await page.waitForSelector('.drop.has');
+await (await lastInput()).setInputFiles({ name: 'last.png', mimeType: 'image/png', buffer: other });
+await page.waitForFunction(() => document.querySelectorAll('.drop.has').length === 2);
+// Scan while waiting, then the reveal with real statuses, then auto-continue.
+holdExtract = new Promise((r) => { release = r; });
+await page.click('button:has-text("Read passport")');
+await page.waitForSelector('.scan .beam');
+seen.scanImages = await page.locator('.scan img').count();
+await page.waitForTimeout(900);
+await page.screenshot({ path: `${shots}/panel-reading.png` });
+release(); holdExtract = null;
+await page.waitForSelector('.reveal');
+const revealStart = Date.now();
+seen.reveal = await page.locator('.reveal').innerText();
+await page.waitForTimeout(1500);
+await page.screenshot({ path: `${shots}/panel-reveal.png` });
 await page.waitForSelector('text=Passport details');
+seen.revealMs = Date.now() - revealStart;
 await page.screenshot({ path: `${shots}/panel-review.png`, fullPage: true });
 const flaggedBefore = await page.locator('.chip-bad').count();
 await page.click('button:has-text("Use last given name")');

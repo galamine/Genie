@@ -8,6 +8,7 @@ import { Icon, Spark, SparkGlyph, Wordmark } from './icons';
 import { compressImage } from './image';
 import { applyEdit, blockers, canConfirm, effectiveStatus, surnameChoice, type UiStatus } from './logic';
 import { detect, runFill, scan, type Detection } from './portal-bridge';
+import { Reading, Reveal, type RevealRow } from './Reading';
 import { clearApplicant, EMPTY_APPLICANT, loadAll, saveApplicant, saveAuth, saveSettings, type Applicant, type Auth, type Settings } from './store';
 
 const adapter = omanEvisa;
@@ -24,12 +25,27 @@ const STATUS_UI: Record<UiStatus, { chip: string; word: string; icon: 'check' | 
   ok: { chip: 'chip-info', word: 'Edited', icon: 'check', cls: 's-edit' },
 };
 
+/** The six fields shown as the reading result, each with its real status. A name shows the worse of its two parts. */
+function revealRows(a: Applicant): RevealRow[] {
+  const rank: UiStatus[] = ['flagged', 'review', 'ok', 'verified'];
+  const row = (label: string, value: string, ...keys: ProfileKey[]): RevealRow => {
+    const found = keys.map((k) => effectiveStatus(a, k)?.status ?? 'review');
+    const { word, icon, cls } = STATUS_UI[rank.find((s) => found.includes(s))!];
+    return { label, value: value || 'Not found', word, icon, cls };
+  };
+  return [
+    row('Name', [a.profile!.givenNames, a.profile!.surname].filter(Boolean).join(' '), 'givenNames', 'surname'),
+    ...(['passportNumber', 'nationality', 'dateOfBirth', 'dateOfExpiry', 'motherName'] as const).map((k) => row(FIELD_LABELS[k], valueOf(a, k), k)),
+  ];
+}
+
 export function App() {
   const [ready, setReady] = useState(false);
   const [auth, setAuth] = useState<Auth | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [a, setA] = useState<Applicant>(EMPTY_APPLICANT);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [revealing, setRevealing] = useState(false);
   const [error, setError] = useState<GenieError | null>(null);
   const [det, setDet] = useState<Detection | null>(null);
   const [results, setResults] = useState<{ step: string; items: FieldResult[]; end?: string } | null>(null);
@@ -37,6 +53,7 @@ export function App() {
   const [updateRequired, setUpdateRequired] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const stopRef = useRef(false);
+  const readRef = useRef(0); // logging out bumps this, so a reply that arrives later is dropped
 
   useEffect(() => { loadAll().then((s) => { setAuth(s.auth); setSettings(s.settings); setA(s.applicant); setReady(true); }); }, []);
   useEffect(() => {
@@ -64,7 +81,7 @@ export function App() {
   if (!ready || !settings) return null;
   if (!auth) return <Login notice={error} settings={settings} onSettings={(s) => { setSettings(s); saveSettings(s); }} onLogin={(x) => { setError(null); setAuth(x); saveAuth(x); }} />;
 
-  const logout = async () => { await saveAuth(null); await clearApplicant(); setAuth(null); setA(EMPTY_APPLICANT); setResults(null); };
+  const logout = async () => { readRef.current++; setRevealing(false); await saveAuth(null); await clearApplicant(); setAuth(null); setA(EMPTY_APPLICANT); setResults(null); setBusy(false); };
   const handleApiError = (e: unknown) => {
     const err = toGenieError(e);
     if (ERRORS[err.code].action === 'login') { saveAuth(null); setAuth(null); }
@@ -86,12 +103,14 @@ export function App() {
   const doExtract = async () => {
     if (!a.images.front || !a.images.last) return;
     if (a.images.front === a.images.last) { setError(new GenieError('SAME_IMAGE')); return; }
-    setBusy('Reading passport…'); setError(null);
+    const read = ++readRef.current;
+    setBusy(true); setError(null);
     try {
       const r = await api.extract(settings.apiUrl, auth.token, a.images.front, a.images.last, adapter.id);
+      if (read !== readRef.current) return;
       update({ ...a, result: r, profile: r.profile, status: r.status, confirmed: [] });
-      setResults(null);
-    } catch (e) { handleApiError(e); } finally { setBusy(null); }
+      setResults(null); setRevealing(true);
+    } catch (e) { if (read === readRef.current) handleApiError(e); } finally { if (read === readRef.current) setBusy(false); }
   };
 
   const source: FillSource | null = a.profile ? { profile: a.profile, extra: a.extra, defaults: settings.defaults } : null;
@@ -125,6 +144,8 @@ export function App() {
 
   // Stepper: Passport → Check → Fill
   const stage = !a.result ? 0 : flaggedKeys.length > 0 || !contactOk ? 1 : 2;
+  const revealSummary = [[counts.verified, 'verified'], [counts.review, 'to check'], [counts.flagged, counts.flagged === 1 ? 'needs you' : 'need you']]
+    .filter(([n]) => n).map(([n, word]) => `${n} ${word}`).join(' · ');
   const filledStep2 = results?.step === '2' && results.end === 'done';
 
   return (
@@ -147,7 +168,7 @@ export function App() {
         {showSettings && <SettingsCard settings={settings} onChange={(s) => { setSettings(s); saveSettings(s); }} onScan={det?.onPortal ? doScan : undefined} />}
 
         {/* Hero: the current applicant */}
-        <section class="hero">
+        {busy ? <Reading images={a.images} /> : revealing && a.profile ? <Reveal rows={revealRows(a)} summary={revealSummary} onDone={() => setRevealing(false)} /> : <section class="hero">
           {a.profile ? (
             <>
               <div class="row">
@@ -169,11 +190,11 @@ export function App() {
               <div class="num" style={{ fontFamily: 'var(--font)', letterSpacing: 0 }}>Front page and last page. Genie reads and checks them.</div>
             </>
           )}
-        </section>
+        </section>}
 
         <Stepper stage={stage} done={filledStep2} />
 
-        {!a.result && (
+        {!a.result && !busy && (
           <section class="section">
             <div class="section-head"><span class="section-title">Passport pages</span>
               {a.images.front && a.images.last && <button class="link" onClick={() => update({ ...a, images: { front: a.images.last, last: a.images.front } })}><span class="row" style={{ gap: '4px' }}><Icon name="swap" size={13} />Swap</span></button>}
@@ -182,16 +203,16 @@ export function App() {
               <Drop label="Front page" hint="Photo + MRZ lines" src={a.images.front} onFile={(f) => setImage('front', f)} />
               <Drop label="Last page" hint="Parents + address" src={a.images.last} onFile={(f) => setImage('last', f)} />
             </div>
-            <button class="btn btn-primary btn-block" style={{ marginTop: '12px' }} disabled={!a.images.front || !a.images.last || !!busy} onClick={doExtract}>
-              <span class="spark"><SparkGlyph /></span>{busy ?? 'Read passport'}
+            <button class="btn btn-primary btn-block" style={{ marginTop: '12px' }} disabled={!a.images.front || !a.images.last} onClick={doExtract}>
+              <span class="spark"><SparkGlyph /></span>Read passport
             </button>
             <p class="tiny" style={{ textAlign: 'center', margin: '8px 0 0' }}>JPG, PNG or WebP · drop, browse or paste</p>
           </section>
         )}
 
-        {a.result?.warnings.map((w) => <Banner kind="warn">{w}</Banner>)}
+        {!revealing && a.result?.warnings.map((w) => <Banner kind="warn">{w}</Banner>)}
 
-        {a.profile && (
+        {a.profile && !revealing && (
           <>
             {flaggedKeys.length > 0 && (
               <section class="section">
@@ -245,7 +266,7 @@ export function App() {
         )}
       </main>
 
-      {a.profile && (
+      {a.profile && !revealing && (
         <footer class="dock">
           {!det?.onPortal ? (
             <div class="empty"><span class="ic"><Icon name="globe" /></span><span>Open the <b>Oman eVisa portal</b> in this window. Genie fills the page you're on.</span></div>
