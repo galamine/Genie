@@ -1,4 +1,4 @@
-import { dmyToIso, FIELD_LABELS, type ProfileKey } from '@genie/profile';
+import { dateProblem, dmyToIso, FIELD_LABELS, type ProfileKey } from '@genie/profile';
 import { sanitize } from '../content/fill-engine';
 import { requiredExtras } from '../portals/oman-evisa';
 import type { FillSource, StepSpec } from '../portals/types';
@@ -6,10 +6,13 @@ import type { Applicant } from './store';
 
 export type UiStatus = 'verified' | 'review' | 'flagged' | 'ok';
 
+/** "Confirm as is" needs a value to confirm: an empty field would be skipped on the portal. */
+export const canConfirm = (a: Applicant, key: string) => a.profile?.[key as ProfileKey] != null;
+
 export function effectiveStatus(a: Applicant, key: string): { status: UiStatus; reason: string } | null {
   const s = a.status[key];
   if (!s) return null;
-  if (s.status === 'flagged' && a.confirmed.includes(key)) return { status: 'ok', reason: 'Confirmed by operator' };
+  if (s.status === 'flagged' && a.confirmed.includes(key) && canConfirm(a, key)) return { status: 'ok', reason: 'Confirmed by operator' };
   return s as { status: UiStatus; reason: string };
 }
 
@@ -34,17 +37,18 @@ export function blockers(a: Applicant, step: StepSpec | null, source: FillSource
 }
 
 /** Apply an operator edit. Dates are edited as DD-MM-YYYY. Returns the updated applicant. */
-export function applyEdit(a: Applicant, key: ProfileKey, input: string): Applicant {
+export function applyEdit(a: Applicant, key: ProfileKey, input: string, today = new Date()): Applicant {
   const profile = { ...a.profile! };
   const status = { ...a.status };
   const raw = input.trim();
   if (/^date/.test(key)) {
     const iso = raw === '' ? null : dmyToIso(raw);
-    if (raw !== '' && !iso) {
-      status[key] = { status: 'flagged', reason: 'Use DD-MM-YYYY' };
-      return { ...a, status };
-    }
     (profile as Record<string, unknown>)[key] = iso;
+    if (raw !== '' && !iso) {
+      // Drop the old value too, so it can't be confirmed in place of what was typed.
+      status[key] = { status: 'flagged', reason: `“${raw}” is not a valid date: use DD-MM-YYYY` };
+      return { ...a, profile, status, confirmed: a.confirmed.filter((k) => k !== key) };
+    }
   } else if (key === 'maritalStatus') {
     profile.maritalStatus = raw === 'Married' ? 'Married' : 'Single';
   } else if (key === 'sex') {
@@ -56,11 +60,27 @@ export function applyEdit(a: Applicant, key: ProfileKey, input: string): Applica
     (profile as Record<string, unknown>)[key] = raw === '' ? null : raw.toUpperCase().replace(/\s+/g, ' ');
   }
   const empty = (profile as Record<string, unknown>)[key] == null;
-  const required = ['surname', 'givenNames', 'passportNumber', 'dateOfBirth', 'dateOfExpiry', 'dateOfIssue', 'placeOfBirth', 'placeOfIssue', 'motherName', 'nationality', 'countryOfBirth', 'sex'];
+  const required = ['surname', 'givenNames', 'passportNumber', 'dateOfBirth', 'dateOfExpiry', 'dateOfIssue', 'placeOfBirth', 'placeOfIssue', 'motherName', 'nationality', 'issuingCountry', 'passportType', 'countryOfBirth', 'sex'];
   status[key] = empty && required.includes(key) && key !== 'surname'
     ? { status: 'flagged', reason: 'Required: type it in' }
     : { status: 'ok', reason: 'Edited by operator' };
-  return { ...a, profile, status, confirmed: a.confirmed.filter((k) => k !== key) };
+
+  // Same date rules as extraction. The issue date is also checked against expiry, so an expiry edit can flag or clear it.
+  let confirmed = a.confirmed.filter((k) => k !== key);
+  const todayIso = today.toISOString().slice(0, 10);
+  if (key === 'dateOfBirth' || key === 'dateOfIssue' || key === 'dateOfExpiry') {
+    const problem = dateProblem(key, profile, todayIso);
+    if (problem) status[key] = { status: 'flagged', reason: problem };
+  }
+  if (key === 'dateOfExpiry') {
+    const before = dateProblem('dateOfIssue', a.profile!, todayIso);
+    const after = dateProblem('dateOfIssue', profile, todayIso);
+    if (after !== before) {
+      status.dateOfIssue = after ? { status: 'flagged', reason: after } : { status: 'review', reason: 'Printed page only' };
+      confirmed = confirmed.filter((k) => k !== 'dateOfIssue');
+    }
+  }
+  return { ...a, profile, status, confirmed };
 }
 
 /** Empty-surname quick choices. */

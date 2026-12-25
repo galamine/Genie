@@ -18,7 +18,7 @@ export const OPTIONS = preflight;
 export const POST = handle(async (req) => {
   const user = await requireUser(req);
   const parsed = Body.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) throw new HttpError(400, 'Invalid telemetry');
+  if (!parsed.success) throw new HttpError(400, 'BAD_REQUEST');
   await db().insert(schema.fillEvents).values({ userId: user.id, ...parsed.data });
   return json(req, { ok: true });
 });

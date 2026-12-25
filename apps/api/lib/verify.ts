@@ -5,7 +5,7 @@
  *  flagged  — mismatch, failed check digit, missing required value, or a sanity rule
  */
 import { parse as parseMrz } from 'mrz';
-import { monthsBetween, type FieldStatus, type Profile, type ProfileKey } from './profile.js';
+import { dateProblem, type FieldStatus, type Profile, type ProfileKey } from './profile.js';
 import type { RawExtraction } from './gemini.js';
 
 export interface VerifyResult {
@@ -154,15 +154,9 @@ export function verify(raw: RawExtraction, today = new Date()): VerifyResult {
   status.maritalStatus = r(profile.spouseName ? 'Spouse name on last page' : 'No spouse name on last page');
 
   // ---- sanity rules (override earlier status) ----
-  if (profile.dateOfExpiry) {
-    const months = monthsBetween(todayIso, profile.dateOfExpiry);
-    if (profile.dateOfExpiry <= todayIso) status.dateOfExpiry = f('Passport has expired');
-    else if (months < 6) status.dateOfExpiry = f(`Expires in ${months} month(s): Oman requires 6 months' validity`);
-  }
-  if (profile.dateOfBirth && profile.dateOfBirth > todayIso) status.dateOfBirth = f('Date of birth is in the future');
-  if (profile.dateOfIssue) {
-    if (profile.dateOfIssue > todayIso) status.dateOfIssue = f('Issue date is in the future');
-    else if (profile.dateOfExpiry && profile.dateOfIssue >= profile.dateOfExpiry) status.dateOfIssue = f('Issue date is after expiry');
+  for (const key of ['dateOfBirth', 'dateOfIssue', 'dateOfExpiry'] as const) {
+    const problem = dateProblem(key, profile, todayIso);
+    if (problem) status[key] = f(problem);
   }
 
   // ---- page classification ----

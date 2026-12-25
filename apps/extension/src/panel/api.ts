@@ -1,21 +1,18 @@
 import type { ExtractResponse } from '@genie/profile';
+import { fromResponse, GenieError } from './errors';
 import type { Auth } from './store';
-
-export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message); }
-}
 
 async function call<T>(apiUrl: string, path: string, init: RequestInit & { token?: string } = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.token) headers.set('authorization', `Bearer ${init.token}`);
   let res: Response;
   try {
-    res = await fetch(apiUrl.replace(/\/$/, '') + path, { ...init, headers });
-  } catch {
-    throw new ApiError(0, 'Cannot reach the Genie server. Check your internet connection.');
+    res = await fetch(apiUrl.replace(/\/$/, '') + path, { signal: AbortSignal.timeout(75_000), ...init, headers });
+  } catch (e) {
+    throw new GenieError((e as Error).name === 'TimeoutError' ? 'SERVICE_TIMEOUT' : 'OFFLINE');
   }
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, body.error ?? `Server error (${res.status})`);
+  const body = await res.json().catch(() => null);
+  if (!res.ok || !body) throw fromResponse(res.status, body ?? {});
   return body as T;
 }
 

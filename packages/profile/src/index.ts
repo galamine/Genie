@@ -56,4 +56,5 @@ export const FIELD_LABELS: Record<ProfileKey, string> = {
   maritalStatus: 'Marital status',
 };
 
-export { isoToDmy, dmyToIso, monthsBetween } from './dates.js';
+export { dateProblem, isoToDmy, dmyToIso, monthsBetween } from './dates.js';
+export { ERRORS, isErrorCode, type ErrorAction, type ErrorCode } from './errors.js';

@@ -1,6 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import { and, eq, gt, sql } from 'drizzle-orm';
 import { jwtVerify, SignJWT } from 'jose';
 import { db, schema } from './db.js';
+import { ERRORS, type ErrorCode } from './profile.js';
 
 export const TOKEN_TTL = '7d';
 
@@ -31,22 +33,22 @@ export async function signToken(userId: string): Promise<string> {
 }
 
 export class HttpError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, public code: ErrorCode) { super(code); }
 }
 
 /** Verifies the bearer token AND re-checks the user row, so deactivation takes effect immediately. */
 export async function requireUser(req: Request) {
   const auth = req.headers.get('authorization') ?? '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : null;
-  if (!token) throw new HttpError(401, 'Not logged in');
+  if (!token) throw new HttpError(401, 'SESSION_EXPIRED');
   let sub: string | undefined;
   try {
     ({ payload: { sub } } = await jwtVerify(token, secret()));
   } catch {
-    throw new HttpError(401, 'Session expired: please log in again');
+    throw new HttpError(401, 'SESSION_EXPIRED');
   }
   const [user] = await db().select().from(schema.users).where(eq(schema.users.id, sub!)).limit(1);
-  if (!user || !user.active) throw new HttpError(401, 'Account disabled');
+  if (!user || !user.active) throw new HttpError(401, 'ACCOUNT_DISABLED');
   return user;
 }
 
@@ -60,14 +62,23 @@ export async function tooManyFailures(email: string): Promise<boolean> {
   return (row?.n ?? 0) >= 5;
 }
 
-export function handle(fn: (req: Request) => Promise<Response>) {
+/** Error name and driver code only. Messages can quote query parameters or request data, so they are never logged. */
+export function safeDetail(e: unknown): string {
+  const err = e as { name?: string; code?: string; cause?: { name?: string; code?: string } };
+  return [err?.name, err?.code, err?.cause?.name, err?.cause?.code].filter(Boolean).join(' ') || 'unknown';
+}
+
+/** Every error reply is { error, code, ref }. The same ref is in the server log, so a copied report can be traced. */
+export function handle(fn: (req: Request, ref: string) => Promise<Response>) {
   return async (req: Request) => {
+    const ref = randomBytes(4).toString('hex').toUpperCase().replace(/^(.{4})/, '$1-');
+    let status = 500, code: ErrorCode = 'SERVER_ERROR';
     try {
-      return await fn(req);
+      return await fn(req, ref);
     } catch (e) {
-      if (e instanceof HttpError) return json(req, { error: e.message }, e.status);
-      console.error('Unhandled error', e instanceof Error ? e.message : e); // never log request bodies
-      return json(req, { error: 'Server error' }, 500);
+      if (e instanceof HttpError) ({ status, code } = e);
+      if (status >= 500) console.error(`[${ref}] ${code} ${e instanceof HttpError ? '' : safeDetail(e)}`);
+      return json(req, { error: `${ERRORS[code].title}. ${ERRORS[code].help}`, code, ref }, status);
     }
   };
 }

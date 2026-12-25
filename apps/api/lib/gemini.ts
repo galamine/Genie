@@ -61,11 +61,12 @@ export interface ExtractUsage { tokensIn: number; tokensOut: number; model: stri
 
 export async function extractWithGemini(
   images: { data: Buffer; mimeType: string }[],
+  timeoutMs = 52_000,
 ): Promise<{ raw: RawExtraction; usage: ExtractUsage }> {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) throw new Error('GEMINI_API_KEY is not set');
   const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
-  const ai = new GoogleGenAI({ apiKey });
+  const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: timeoutMs } });
 
   const response = await ai.models.generateContent({
     model,
