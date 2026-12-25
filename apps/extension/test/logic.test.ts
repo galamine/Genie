@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Profile } from '@genie/profile';
-import { applyEdit, blockers, canConfirm, effectiveStatus } from '../src/panel/logic';
+import { applyEdit, blockers, canConfirm, effectiveStatus, surnameChoice } from '../src/panel/logic';
 import type { Applicant } from '../src/panel/store';
 
 const TODAY = new Date('2026-12-24T00:00:00Z');
@@ -72,5 +72,22 @@ describe('empty fields cannot be confirmed', () => {
   });
   it.each(['issuingCountry', 'passportType'] as const)('clearing %s is flagged', (key) => {
     expect(applyEdit(applicant(), key, '', TODAY).status[key].status).toBe('flagged');
+  });
+});
+
+describe('empty surname choices', () => {
+  const single = applicant({
+    profile: { ...profile, surname: null, givenNames: 'MEERA LAKSHMI' },
+    status: { surname: { status: 'flagged', reason: '' }, givenNames: { status: 'verified', reason: 'Matches MRZ' } },
+  });
+  it('moving the last given name unverifies the shortened given names', () => {
+    const a = surnameChoice(single, 'last-given');
+    expect(a.profile).toMatchObject({ surname: 'LAKSHMI', givenNames: 'MEERA' });
+    expect(effectiveStatus(a, 'givenNames')?.status).toBe('ok');
+  });
+  it('repeating leaves the given names verified', () => {
+    const a = surnameChoice(single, 'repeat');
+    expect(a.profile).toMatchObject({ surname: 'MEERA LAKSHMI', givenNames: 'MEERA LAKSHMI' });
+    expect(effectiveStatus(a, 'givenNames')?.status).toBe('verified');
   });
 });

@@ -94,5 +94,8 @@ export function surnameChoice(a: Applicant, how: 'last-given' | 'repeat'): Appli
     p.givenNames = parts.join(' ');
   } else p.surname = given;
   const reason = how === 'last-given' ? 'Last given name used as Family Name' : 'Given names repeated as Family Name';
-  return { ...a, profile: p, status: { ...a.status, surname: { status: 'ok', reason } } };
+  const status: Applicant['status'] = { ...a.status, surname: { status: 'ok', reason } };
+  // The shortened given names no longer match the MRZ, so they can't stay verified.
+  if (how === 'last-given') status.givenNames = { status: 'ok', reason: 'Last name moved to Family Name' };
+  return { ...a, profile: p, status };
 }

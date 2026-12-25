@@ -1,7 +1,9 @@
 // Smoke test of the built side panel with a mocked API (no backend, no real data).
 // node apps/extension/test/tools/panel-smoke.mjs <dist> <screenshot-dir>
 import { chromium } from 'playwright';
-import { resolve as resolvePath } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve as resolvePath } from 'node:path';
+import { fileURLToPath } from 'node:url';
 const [ext, shots] = process.argv.slice(2).map((p) => resolvePath(p));
 const ctx = await chromium.launchPersistentContext('', { channel: 'chromium', headless: true, viewport: { width: 380, height: 760 },
   args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] });
@@ -84,7 +86,17 @@ seen.errorGone = (await card().count()) === 0;
 let release; holdExtract = new Promise((r) => { release = r; });
 await page.click('button:has-text("Read passport")');
 await page.waitForSelector('text=Reading your passport');
+await page.click('button[aria-label="Refresh"]');
+seen.refreshAsksWhileReading = await page.locator('dialog.modal p').innerText();
+await page.click('dialog.modal button:has-text("Cancel")');
 await page.click('button[aria-label="Log out"]');
+await page.waitForSelector('dialog.modal[open]');
+await page.screenshot({ path: `${shots}/panel-logout.png` });
+await page.keyboard.press('Escape');
+await page.waitForSelector('dialog.modal', { state: 'detached' });
+seen.escKeepsLogin = (await page.locator('form.login').count()) === 0;
+await page.click('button[aria-label="Log out"]');
+await page.click('dialog.modal button:has-text("Log out")');
 await page.waitForSelector('form.login');
 const lateReply = page.waitForResponse('**/api/extract**');
 release(); await lateReply; await page.waitForTimeout(300);
@@ -119,12 +131,33 @@ const surname = await page.locator('.list input[aria-label="Surname"]').inputVal
 await page.fill('input[placeholder="name@example.com"]', 'rahul.test@example.com'); await page.locator('input[placeholder="name@example.com"]').blur();
 await page.fill('input[placeholder="9876543210"]', '98765 43210'); await page.locator('input[placeholder="9876543210"]').blur();
 const stored = await page.evaluate(() => chrome.storage.session.get('applicant'));
-await page.reload(); // panel close/reopen or portal refresh must keep the applicant
+await page.fill('#phone', '9123456780'); // typed but not blurred: Refresh must still keep it
+await Promise.all([page.waitForNavigation(), page.click('button[aria-label="Refresh"]')]);
+await page.waitForSelector('text=Passport details');
+seen.refreshKeepsTyping = await page.locator('#phone').inputValue();
 await page.waitForSelector('text=Passport details');
 const afterReload = await page.locator('.hero').innerText();
 await page.screenshot({ path: `${shots}/panel-after-edits.png`, fullPage: true });
-page.once('dialog', (d) => d.accept());
+// Real fill through the extension. The portal address is answered with the anonymised fixtures, so nothing reaches the site.
+const fixture = (n) => readFileSync(resolvePath(dirname(fileURLToPath(import.meta.url)), '../fixtures', n), 'utf8');
+await ctx.route('https://evisa.rop.gov.om/**', (r) => r.fulfill({ contentType: 'text/html', body: fixture(r.request().url().includes('step2') ? 'oman-step2.html' : 'oman-step1.html') }));
+const portal = await ctx.newPage();
+const fillReady = (text) => page.waitForFunction((t) => document.querySelector('.dock .btn-primary:not(:disabled)')?.innerText.includes(t.toLowerCase()), text, { polling: 250, timeout: 20000 });
+seen.fill = {};
+for (const [n, title] of [['step1', 'Travel Document Details'], ['step2', 'Additional Details']]) {
+  await portal.goto(`https://evisa.rop.gov.om/en/${n}`);
+  await portal.bringToFront();
+  await fillReady(title);
+  if (n === 'step2') seen.oldResultsHidden = (await page.locator('.fill-results').count()) === 0;
+  await page.evaluate(() => document.querySelector('.dock .btn-primary').click());
+  await page.waitForFunction(() => / of \d+ filled/.test(document.querySelector('.fill-results summary')?.innerText ?? ''), null, { polling: 250, timeout: 30000 });
+  seen.fill[n] = { text: (await page.locator('.fill-results summary b').innerText()), open: await page.locator('.fill-results details[open]').count() };
+}
+seen.portalPhone = await portal.inputValue('#phoneNumber');
+await page.bringToFront();
+await page.screenshot({ path: `${shots}/panel-filled.png` });
 await page.click('button:has-text("New applicant")');
+await page.click('dialog.modal button:has-text("Start new")');
 await page.waitForSelector('text=Passport pages');
 const cleared = await page.evaluate(() => chrome.storage.session.get('applicant'));
 console.log(JSON.stringify({ seen, extractCalls, flaggedBefore, flaggedAfter: await page.locator('.chip-bad').count(), surname,

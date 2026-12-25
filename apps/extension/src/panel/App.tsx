@@ -52,6 +52,7 @@ export function App() {
   const [filling, setFilling] = useState(false);
   const [updateRequired, setUpdateRequired] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [ask, setAsk] = useState<Confirmation | null>(null);
   const stopRef = useRef(false);
   const readRef = useRef(0); // logging out bumps this, so a reply that arrives later is dropped
 
@@ -81,15 +82,25 @@ export function App() {
   if (!ready || !settings) return null;
   if (!auth) return <Login notice={error} settings={settings} onSettings={(s) => { setSettings(s); saveSettings(s); }} onLogin={(x) => { setError(null); setAuth(x); saveAuth(x); }} />;
 
-  const logout = async () => { readRef.current++; setRevealing(false); await saveAuth(null); await clearApplicant(); setAuth(null); setA(EMPTY_APPLICANT); setResults(null); setBusy(false); };
+  const logout = async () => { readRef.current++; stopRef.current = true; setRevealing(false); await saveAuth(null); await clearApplicant(); setAuth(null); setA(EMPTY_APPLICANT); setResults(null); setBusy(false); };
+  const hasData = !!(a.profile || a.images.front || a.images.last);
+  const askLogout = () => setAsk({
+    title: 'Log out of Genie?', confirm: 'Log out', danger: true, run: logout,
+    body: filling ? 'The fill in progress will stop, and this applicant\'s data will be cleared.' : hasData ? 'This applicant\'s images and details will be cleared.' : 'You will need your email and password to sign in again.',
+  });
+  // Everything is kept in storage, so a reload only loses work that is still running.
+  const refresh = () => {
+    if (!busy && !filling) return location.reload();
+    setAsk({ title: 'Refresh now?', confirm: 'Refresh', run: () => location.reload(), body: busy ? 'The passport is still being read. Refreshing cancels it; your images are kept.' : 'Genie is still filling the portal. Refreshing stops it; your data is kept.' });
+  };
   const handleApiError = (e: unknown) => {
     const err = toGenieError(e);
     if (ERRORS[err.code].action === 'login') { saveAuth(null); setAuth(null); }
     setError(err);
   };
   const newApplicant = () => {
-    if (a.profile && !confirm(`This clears ${a.profile.givenNames ?? ''} ${a.profile.surname ?? ''}'s data. Continue?`)) return;
-    update(EMPTY_APPLICANT); setResults(null); setError(null);
+    const name = [a.profile?.givenNames, a.profile?.surname].filter(Boolean).join(' ') || 'this applicant';
+    setAsk({ title: 'Start a new applicant?', confirm: 'Start new', danger: true, body: `This clears the data for ${name}.`, run: () => { stopRef.current = true; update(EMPTY_APPLICANT); setResults(null); setError(null); } });
   };
   const setImage = async (k: 'front' | 'last', file: Blob | undefined) => {
     if (!file) return;
@@ -157,10 +168,12 @@ export function App() {
           <div class="meta">Hi {firstName} · {adapter.name}</div>
         </div>
         <div class="actions">
+          <button class="icon-btn" aria-label="Refresh" title="Refresh (keeps your data)" onClick={refresh}><Icon name="refresh" /></button>
           <button class="icon-btn" aria-label="Settings" title="Settings" onClick={() => setShowSettings(!showSettings)}><Icon name="sliders" /></button>
-          <button class="icon-btn" aria-label="Log out" title="Log out" onClick={logout}><Icon name="logout" /></button>
+          <button class="icon-btn" aria-label="Log out" title="Log out" onClick={askLogout}><Icon name="logout" /></button>
         </div>
       </header>
+      {ask && <ConfirmDialog {...ask} onClose={() => setAsk(null)} />}
 
       <main class="scroll">
         {updateRequired && <Banner kind="bad">This Genie version is out of date. Update to v{updateRequired} or newer before filling.</Banner>}
@@ -287,7 +300,7 @@ export function App() {
               <p class="tiny hint">Genie never presses Next. Check the page, then continue yourself.</p>
             </>
           )}
-          {results && results.items.length > 0 && <Timeline results={results} />}
+          {results && results.items.length > 0 && (!step || results.step === step.key) && <FillResults results={results} running={filling} />}
         </footer>
       )}
     </>
@@ -312,28 +325,37 @@ function Stepper({ stage, done }: { stage: number; done: boolean }) {
   );
 }
 
-function Timeline({ results }: { results: { items: FieldResult[]; end?: string } }) {
-  const filled = results.items.filter((r) => r.outcome === 'filled').length;
+/** One line when all is well. Fields that were not filled are always visible; the full list opens on click. */
+function FillResults({ results, running }: { results: { items: FieldResult[]; end?: string }; running: boolean }) {
+  const { items, end } = results;
+  const missed = items.filter((r) => r.outcome !== 'filled');
+  const filled = items.length - missed.length;
+  const rows = (list: FieldResult[]) => (
+    <ul class="timeline">
+      {list.map((r) => (
+        <li>
+          <span class={`dot ${r.outcome === 'filled' ? 'ok' : r.outcome === 'skipped' ? 'skip' : 'bad'}`}>
+            <Icon name={r.outcome === 'filled' ? 'check' : r.outcome === 'skipped' ? 'minus' : 'alert'} size={11} stroke-width="3" />
+          </span>
+          <span><span class="lab">{r.label}</span><br /><span class="det">{r.detail}</span></span>
+        </li>
+      ))}
+    </ul>
+  );
   return (
-    <>
-      <div class="row" style={{ marginTop: '12px' }}>
-        <span class="section-title" style={{ fontSize: '13px' }}>Fill results</span><span class="grow" />
-        <span class="tiny">{filled} of {results.items.length} filled</span>
-      </div>
-      <ul class="timeline">
-        {results.items.map((r) => (
-          <li class="enter">
-            <span class={`dot ${r.outcome === 'filled' ? 'ok' : r.outcome === 'skipped' ? 'skip' : 'bad'}`}>
-              <Icon name={r.outcome === 'filled' ? 'check' : r.outcome === 'skipped' ? 'minus' : 'alert'} size={11} stroke-width="3" />
-            </span>
-            <span><span class="lab">{r.label}</span><br /><span class="det">{r.detail}</span></span>
-          </li>
-        ))}
-        {results.end === 'reloaded' && <li><span class="dot bad"><Icon name="refresh" size={11} stroke-width="3" /></span><span><span class="lab">Page reloaded</span><br /><span class="det">Stopped. Press Fill again: it overwrites, so it's safe.</span></span></li>}
-        {results.end === 'stopped' && <li><span class="dot skip"><Icon name="stop" size={11} stroke-width="3" /></span><span><span class="lab">Stopped</span></span></li>}
-        {results.end === 'done' && <li><span class="dot gold"><SparkGlyph size={11} /></span><span><span class="lab">Done</span><br /><span class="det">Check the page, then press Next on the portal.</span></span></li>}
-      </ul>
-    </>
+    <div class="fill-results">
+      {end === 'reloaded' && <Banner kind="warn">The page reloaded, so filling stopped. Press Fill again: it is safe.</Banner>}
+      {end === 'stopped' && <Banner kind="warn">Filling stopped. Press Fill to start again.</Banner>}
+      {missed.length > 0 && !running && rows(missed)}
+      <details>
+        <summary>
+          <span class={`dot ${running ? 'skip' : missed.length || end !== 'done' ? 'bad' : 'gold'}`}>{missed.length === 0 && end === 'done' ? <SparkGlyph size={11} /> : <Icon name={running ? 'minus' : 'alert'} size={11} stroke-width="3" />}</span>
+          <b aria-live="polite">{running ? `Filling… ${filled} done` : `${filled} of ${items.length} filled`}</b>
+          <span class="grow" /><span class="tiny">All fields</span><Icon name="chevron" size={14} />
+        </summary>
+        {rows(items)}
+      </details>
+    </div>
   );
 }
 
@@ -396,6 +418,26 @@ function Drop({ label, hint, src, onFile }: { label: string; hint: string; src: 
       )}
       <input type="file" accept="image/jpeg,image/png,image/webp" aria-label={label} onChange={(e) => onFile(e.currentTarget.files?.[0])} />
     </label>
+  );
+}
+
+interface Confirmation { title: string; body: string; confirm: string; danger?: boolean; run: () => void }
+
+/** Native modal dialog: traps focus, closes on Esc or a click outside. Cancel has focus first. */
+function ConfirmDialog({ title, body, confirm, danger, run, onClose }: Confirmation & { onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { ref.current?.showModal(); }, []);
+  return (
+    <dialog ref={ref} class="modal" aria-labelledby="modal-title" onClose={onClose} onClick={(e) => { if (e.target === ref.current) onClose(); }}>
+      <div class="modal-body">
+        <h2 id="modal-title">{title}</h2>
+        <p>{body}</p>
+        <div class="row">
+          <button type="button" class="btn btn-soft grow" autoFocus onClick={onClose}>Cancel</button>
+          <button type="button" class={`btn grow ${danger ? 'btn-danger' : 'btn-primary'}`} onClick={() => { onClose(); run(); }}>{confirm}</button>
+        </div>
+      </div>
+    </dialog>
   );
 }
 
