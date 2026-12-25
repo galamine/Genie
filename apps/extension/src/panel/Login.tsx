@@ -1,0 +1,96 @@
+/** Signed-out screens: sign in, and sign up with an invite code. */
+import { PASSWORD_MIN } from '@genie/profile';
+import { useState } from 'preact/hooks';
+import * as api from './api';
+import { checkCompany, CompanyFields, EMPTY_COMPANY } from './Company';
+import { toGenieError, type GenieError } from './errors';
+import { Spark, SparkGlyph, Wordmark } from './icons';
+import type { Auth, Settings } from './store';
+import { ErrorCard, VERSION } from './ui';
+
+interface Props { notice: GenieError | null; settings: Settings; onLogin: (a: Auth) => void; onSettings: (s: Settings) => void }
+
+const Brand = () => <div class="row" style={{ gap: '12px' }}><Spark size={48} /><Wordmark height={40} /></div>;
+
+export function Login(props: Props) {
+  const { settings, onLogin, onSettings } = props;
+  const [signup, setSignup] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [err, setErr] = useState<GenieError | null>(props.notice);
+  const [busy, setBusy] = useState(false);
+  if (signup) return <Signup apiUrl={settings.apiUrl} onLogin={onLogin} onBack={() => setSignup(false)} />;
+
+  const submit = async (e: Event) => {
+    e.preventDefault(); setBusy(true); setErr(null);
+    try { onLogin(await api.login(settings.apiUrl, email, password)); } catch (x) { setErr(toGenieError(x)); } finally { setBusy(false); }
+  };
+  return (
+    <form class="login" onSubmit={submit}>
+      <Brand />
+      <div>
+        <h1>Welcome back</h1>
+        <p class="muted" style={{ margin: 0 }}>Read a passport once. Fill the visa form in seconds.</p>
+      </div>
+      <div class="field" style={{ marginTop: '14px' }}><label for="le">Email</label><input id="le" type="email" autoComplete="username" value={email} onInput={(e) => setEmail(e.currentTarget.value)} required /></div>
+      <div class="field"><label for="lp">Password</label><input id="lp" type="password" autoComplete="current-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} required /></div>
+      {err && <ErrorCard error={err} />}
+      <button class="btn btn-primary btn-block" style={{ marginTop: '6px' }} disabled={busy}><span class="spark"><SparkGlyph /></span>{busy ? 'Signing in…' : 'Sign in'}</button>
+      <button type="button" class="link" style={{ padding: '8px', alignSelf: 'center' }} onClick={() => { setErr(null); setSignup(true); }}>Have an invite code? Sign up</button>
+      <details class="foot">
+        <summary class="tiny">Server · {settings.apiUrl.replace(/^https?:\/\//, '')}</summary>
+        <div class="field" style={{ marginTop: '6px' }}><input aria-label="Server URL" value={settings.apiUrl} onChange={(e) => onSettings({ ...settings, apiUrl: e.currentTarget.value.trim() })} /></div>
+      </details>
+      <p class="tiny" style={{ textAlign: 'center', margin: 0 }}>by Galamane · v{VERSION}</p>
+    </form>
+  );
+}
+
+/** The code decides what comes next: join an existing company, or set up a new one. */
+function Signup({ apiUrl, onLogin, onBack }: { apiUrl: string; onLogin: (a: Auth) => void; onBack: () => void }) {
+  const [code, setCode] = useState('');
+  const [joining, setJoining] = useState<{ company: string | null } | null>(null);
+  const [me, setMe] = useState({ name: '', email: '', password: '' });
+  const [company, setCompany] = useState(EMPTY_COMPANY);
+  const [err, setErr] = useState<GenieError | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: Event) => {
+    e.preventDefault(); setBusy(true); setErr(null);
+    try {
+      if (!joining) setJoining(await api.checkInvite(apiUrl, code));
+      else onLogin(await api.signup(apiUrl, { code, ...me, company: joining.company ? undefined : checkCompany(company) }));
+    } catch (x) {
+      const error = toGenieError(x);
+      if (error.code === 'INVITE_INVALID') setJoining(null);
+      setErr(error);
+    } finally { setBusy(false); }
+  };
+  const mine = (k: keyof typeof me, label: string, more: Record<string, unknown>) => (
+    <div class="field"><label for={`su-${k}`}>{label}</label><input id={`su-${k}`} value={me[k]} required onInput={(e) => setMe({ ...me, [k]: e.currentTarget.value })} {...more} /></div>
+  );
+  return (
+    <form class="login" onSubmit={submit}>
+      <Brand />
+      <div>
+        <h1>{!joining ? 'Sign up' : joining.company ? `Join ${joining.company}` : 'Set up your company'}</h1>
+        <p class="muted" style={{ margin: 0 }}>{!joining ? 'Enter the invite code Galamane or your company gave you.' : joining.company ? 'Create your own login.' : 'You are the first person here, so you will be the company admin.'}</p>
+      </div>
+      {!joining ? (
+        <div class="field" style={{ marginTop: '14px' }}><label for="su-code">Invite code</label>
+          <input id="su-code" class="code" value={code} required maxLength={20} placeholder="XXXX-XXXX-XXXX" autoComplete="off" spellcheck={false} onInput={(e) => setCode(e.currentTarget.value.toUpperCase())} />
+        </div>
+      ) : (
+        <>
+          <h2>Your login</h2>
+          {mine('name', 'Your name', { autoComplete: 'name', maxLength: 120 })}
+          {mine('email', 'Email', { type: 'email', autoComplete: 'username' })}
+          {mine('password', `Password (at least ${PASSWORD_MIN} characters)`, { type: 'password', autoComplete: 'new-password', minLength: PASSWORD_MIN, maxLength: 72 })}
+          {!joining.company && <><h2>Company profile</h2><CompanyFields value={company} onChange={setCompany} /></>}
+        </>
+      )}
+      {err && <ErrorCard error={err} />}
+      <button class="btn btn-primary btn-block" style={{ marginTop: '6px' }} disabled={busy}>{busy ? 'One moment…' : joining ? 'Create account' : 'Continue'}</button>
+      <button type="button" class="link" style={{ padding: '8px', alignSelf: 'center' }} onClick={onBack}>Back to sign in</button>
+    </form>
+  );
+}

@@ -131,3 +131,12 @@ Concept **C: scan, then reveal**. A gold beam sweeps the operator's own photos w
 - Galamane Chrome Web Store developer account.
 - Galamane Vercel team, Neon org, and Google Cloud project for the Gemini key.
 - Developer's own passport scans for manual extraction testing go in `samples/` (git-ignored).
+
+## Signup, companies and admin portal (agreed 2026-12-25)
+- **Signup needs an invite code.** Open signup was rejected: every read is billed to Galamane's Gemini key.
+- The first person to use a new-company code fills in the company profile and becomes company admin (`org_admin`). Everyone else joins as `operator`. Creating the user, the company and using the code is one SQL statement.
+- Codes: 12 random characters, stored as a hash, shown once, 7 days, limited uses, can be cancelled.
+- Company profile: name, country, contact person, phone, email; optional licence or CR number and trip settings for the team. Trip settings changed in a browser win over the company's.
+- Admin portal for `genie_admin` only, served at the API's home page. That role can only be given with database access.
+- Turning a company or person off takes effect on their next request.
+- Emails are not verified until forgot-password brings an email service.

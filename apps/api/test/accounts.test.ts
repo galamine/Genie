@@ -1,0 +1,158 @@
+/** Signup, company profile and admin endpoints against an in-memory Postgres. Never touches a real database. */
+import { PGlite } from '@electric-sql/pglite';
+import { generateDrizzleJson, generateMigration } from 'drizzle-kit/api';
+import { eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/pglite';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import * as schema from '../lib/schema.js';
+
+const pg = new PGlite();
+const testDb = drizzle(pg, { schema });
+vi.mock('../lib/db.js', () => ({ db: () => testDb, schema }));
+process.env.JWT_SECRET = 'test-secret-test-secret-test-secret';
+
+const signup = await import('../api/auth/signup.js');
+const login = await import('../api/auth/login.js');
+const company = await import('../api/company.js');
+const companies = await import('../api/admin/companies.js');
+const users = await import('../api/admin/users.js');
+const invites = await import('../api/admin/invites.js');
+const { signToken } = await import('../lib/http.js');
+
+type Handler = (r: Request) => Promise<Response>;
+async function call(h: Handler, body?: unknown, token?: string, method = 'POST') {
+  const headers = { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) };
+  const res = await h(new Request('http://test/', { method, body: method === 'GET' ? undefined : JSON.stringify(body), headers }));
+  return { status: res.status, body: (await res.json()) as any };
+}
+const profile = {
+  name: 'Blue Travel', country: 'OMN', contactName: 'Asha', phone: '+968 9000 0000', email: 'office@example.com', licenceNo: null,
+  defaults: { applying: 'OMN', lastDest: 'ARE', residence: 'IND', phoneCode: '+91' },
+};
+const PASSWORD = 'long enough password';
+const person = (n: string) => ({ name: n, email: `${n}@example.com`, password: PASSWORD });
+let admin = '';
+const invite = async (orgId: string | null = null, maxUses = 5): Promise<string> => (await call(invites.POST, { orgId, maxUses }, admin)).body.code;
+const orgsNamed = (name: string) => testDb.select().from(schema.orgs).where(eq(schema.orgs.name, name));
+
+beforeAll(async () => {
+  for (const s of await generateMigration(generateDrizzleJson({}), generateDrizzleJson(schema))) await pg.exec(s);
+  const [u] = await testDb.insert(schema.users).values({ email: 'boss@example.com', passwordHash: 'x', role: 'genie_admin' }).returning();
+  admin = await signToken(u.id);
+}, 60_000);
+
+describe('signup', () => {
+  it('first person sets up the company and becomes its admin; the next joins as operator', async () => {
+    const code = await invite();
+    expect((await call(signup.POST, { code: code.toLowerCase().replaceAll('-', ' ') })).body).toEqual({ company: null });
+    expect((await call(signup.POST, { code, ...person('nocompany') })).body.code).toBe('COMPANY_DETAILS');
+    const first = await call(signup.POST, { code, ...person('first'), company: profile });
+    expect(first).toMatchObject({ status: 201, body: { user: { role: 'org_admin', org: 'Blue Travel' } } });
+    expect((await call(signup.POST, { code })).body).toEqual({ company: 'Blue Travel' });
+    const second = await call(signup.POST, { code, ...person('second'), company: { ...profile, name: 'Hijack' } });
+    expect(second.body.user).toMatchObject({ role: 'operator', org: 'Blue Travel' });
+    expect(await orgsNamed('Hijack')).toHaveLength(0);
+    expect((await call(login.POST, { email: 'First@example.com', password: PASSWORD })).status).toBe(200);
+  });
+
+  it('people using a new code at the same time end up in one company', async () => {
+    const code = await invite();
+    const all = await Promise.all(['p1', 'p2', 'p3'].map((n) => call(signup.POST, { code, ...person(n), company: { ...profile, name: 'Race Co' } })));
+    expect(all.map((r) => r.body.user.role).sort()).toEqual(['operator', 'operator', 'org_admin']);
+    expect(await orgsNamed('Race Co')).toHaveLength(1);
+  });
+
+  it('a taken email changes nothing: no company, no code use', async () => {
+    const code = await invite(null, 1);
+    const r = await call(signup.POST, { code, ...person('first'), company: { ...profile, name: 'Ghost Co' } });
+    expect(r).toMatchObject({ status: 409, body: { code: 'EMAIL_TAKEN' } });
+    expect(await orgsNamed('Ghost Co')).toHaveLength(0);
+    expect((await call(signup.POST, { code })).status).toBe(200);
+  });
+
+  it('refuses wrong, used up, expired and cancelled codes', async () => {
+    expect((await call(signup.POST, { code: 'AAAA-BBBB-CCCC' })).body.code).toBe('INVITE_INVALID');
+    const once = await invite(null, 1);
+    await call(signup.POST, { code: once, ...person('once'), company: profile });
+    expect((await call(signup.POST, { code: once, ...person('twice') })).body.code).toBe('INVITE_INVALID');
+    for (const set of [{ expiresAt: new Date(0) }, { revokedAt: new Date() }]) {
+      const code = await invite();
+      await testDb.update(schema.invites).set(set).where(eq(schema.invites.hint, code.slice(-4)));
+      expect((await call(signup.POST, { code, ...person('late'), company: profile })).body.code).toBe('INVITE_INVALID');
+    }
+  });
+
+  it('refuses weak passwords, and never lets the caller choose a role', async () => {
+    const code = await invite();
+    expect((await call(signup.POST, { code, ...person('weak'), password: 'short', company: profile })).body.code).toBe('SIGNUP_DETAILS');
+    const r = await call(signup.POST, { code, ...person('sneaky'), role: 'genie_admin', company: profile });
+    expect(r.body.user.role).toBe('org_admin');
+  });
+
+  it('stores only a hash of the code', async () => {
+    const code = await invite();
+    expect(JSON.stringify(await testDb.select().from(schema.invites))).not.toContain(code);
+    expect(JSON.stringify((await call(invites.GET, undefined, admin, 'GET')).body)).not.toContain('codeHash');
+  });
+});
+
+describe('company profile', () => {
+  it('admins edit their own company, operators only read it', async () => {
+    const code = await invite();
+    const boss = (await call(signup.POST, { code, ...person('cboss'), company: profile })).body.token;
+    const op = (await call(signup.POST, { code, ...person('cop') })).body.token;
+    expect((await call(company.GET, undefined, op, 'GET')).body).toMatchObject({ complete: true, canEdit: false, company: { defaults: { lastDest: 'ARE' } } });
+    expect((await call(company.PUT, { ...profile, name: 'X' }, op, 'PUT')).status).toBe(403);
+    expect((await call(company.PUT, { ...profile, phone: 'none' }, boss, 'PUT')).body.code).toBe('COMPANY_DETAILS');
+    expect((await call(company.PUT, { ...profile, name: 'Blue Two' }, boss, 'PUT')).body.company.name).toBe('Blue Two');
+  });
+
+  it('a company from before profiles is asked to complete it', async () => {
+    const [org] = await testDb.insert(schema.orgs).values({ name: 'Old Co' }).returning();
+    const [u] = await testDb.insert(schema.users).values({ email: 'old@example.com', passwordHash: 'x', role: 'org_admin', orgId: org.id }).returning();
+    expect((await call(company.GET, undefined, await signToken(u.id), 'GET')).body).toMatchObject({ complete: false, canEdit: true });
+  });
+});
+
+describe('admin portal', () => {
+  const all: [string, Handler, string][] = [
+    ['companies', companies.GET, 'GET'], ['companies', companies.PATCH, 'PATCH'], ['users', users.GET, 'GET'], ['users', users.PATCH, 'PATCH'],
+    ['invites', invites.GET, 'GET'], ['invites', invites.POST, 'POST'], ['invites', invites.PATCH, 'PATCH'],
+  ];
+  it('is closed to company admins and to anyone signed out', async () => {
+    const boss = (await call(signup.POST, { code: await invite(), ...person('nosy'), company: profile })).body.token;
+    for (const [name, h, method] of all) {
+      expect((await call(h, {}, boss, method)).status, `${method} ${name}`).toBe(403);
+      expect((await call(h, {}, undefined, method)).status, `${method} ${name}`).toBe(401);
+    }
+  });
+
+  it('switching a company off locks its people out at once, and back on lets them in', async () => {
+    const token = (await call(signup.POST, { code: await invite(), ...person('offco'), company: { ...profile, name: 'Off Co' } })).body.token;
+    const list = (await call(companies.GET, undefined, admin, 'GET')).body.companies;
+    const off = list.find((c: { name: string }) => c.name === 'Off Co');
+    expect(off).toMatchObject({ users: 1, readsThisMonth: 0, active: true });
+    await call(companies.PATCH, { id: off.id, active: false }, admin, 'PATCH');
+    expect((await call(company.GET, undefined, token, 'GET')).body.code).toBe('ACCOUNT_DISABLED');
+    expect((await call(login.POST, { email: 'offco@example.com', password: PASSWORD })).body.code).toBe('ACCOUNT_DISABLED');
+    await call(companies.PATCH, { id: off.id, active: true, monthlyCap: 50 }, admin, 'PATCH');
+    expect((await call(company.GET, undefined, token, 'GET')).status).toBe(200);
+  });
+
+  it('counts this month\'s reads per company', async () => {
+    const [u] = await testDb.select().from(schema.users).where(eq(schema.users.email, 'offco@example.com'));
+    const row = { userId: u.id, orgId: u.orgId, portal: 'p', model: 'm', durationMs: 1 };
+    await testDb.insert(schema.extractions).values([{ ...row, ok: true }, { ...row, ok: true }, { ...row, ok: false }, { ...row, ok: true, createdAt: new Date('2020-01-01') }]);
+    const c = (await call(companies.GET, undefined, admin, 'GET')).body.companies.find((x: { id: string }) => x.id === u.orgId);
+    expect(c).toMatchObject({ readsThisMonth: 2, failedThisMonth: 1, monthlyCap: 50 });
+  });
+
+  it('cannot create or change a Genie admin', async () => {
+    const list = (await call(users.GET, undefined, admin, 'GET')).body.users;
+    expect(JSON.stringify(list)).not.toMatch(/hash/i);
+    const id = (role: string) => list.find((u: { role: string }) => u.role === role).id;
+    expect((await call(users.PATCH, { id: id('operator'), role: 'genie_admin' }, admin, 'PATCH')).status).toBe(400);
+    expect((await call(users.PATCH, { id: id('genie_admin'), active: false }, admin, 'PATCH')).status).toBe(403);
+    expect((await call(users.PATCH, { id: id('operator'), role: 'org_admin' }, admin, 'PATCH')).status).toBe(200);
+  });
+});

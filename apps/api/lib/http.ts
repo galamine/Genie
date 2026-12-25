@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { and, eq, gt, sql } from 'drizzle-orm';
 import { jwtVerify, SignJWT } from 'jose';
+import type { z } from 'zod';
 import { db, schema } from './db.js';
 import { ERRORS, type ErrorCode } from './profile.js';
 
@@ -13,7 +14,7 @@ export function corsHeaders(req: Request): Record<string, string> {
   const m = origin.match(/^chrome-extension:\/\/([a-p]{32})$/);
   const ok = m && (allowedIds.length === 0 || allowedIds.includes(m[1]));
   return ok
-    ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', Vary: 'Origin' }
+    ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, OPTIONS', Vary: 'Origin' }
     : {};
 }
 
@@ -47,9 +48,24 @@ export async function requireUser(req: Request) {
   } catch {
     throw new HttpError(401, 'SESSION_EXPIRED');
   }
-  const [user] = await db().select().from(schema.users).where(eq(schema.users.id, sub!)).limit(1);
-  if (!user || !user.active) throw new HttpError(401, 'ACCOUNT_DISABLED');
+  const [row] = await db().select({ user: schema.users, orgActive: schema.orgs.active }).from(schema.users)
+    .leftJoin(schema.orgs, eq(schema.orgs.id, schema.users.orgId)).where(eq(schema.users.id, sub!)).limit(1);
+  if (!row?.user.active || row.orgActive === false) throw new HttpError(401, 'ACCOUNT_DISABLED');
+  return row.user;
+}
+
+/** Galamane staff only: sees and controls every company. */
+export async function requireAdmin(req: Request) {
+  const user = await requireUser(req);
+  if (user.role !== 'genie_admin') throw new HttpError(403, 'NOT_ALLOWED');
   return user;
+}
+
+/** Parses a JSON body, or fails with the given code. */
+export async function readBody<T>(req: Request, shape: z.ZodType<T>, code: ErrorCode = 'BAD_REQUEST'): Promise<T> {
+  const parsed = shape.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) throw new HttpError(400, code);
+  return parsed.data;
 }
 
 /** Login rate limit: max 5 failed attempts per email per 15 minutes. */

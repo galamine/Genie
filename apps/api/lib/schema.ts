@@ -1,4 +1,5 @@
 import { boolean, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import type { TripDefaults } from './profile.js';
 
 export const roleEnum = pgEnum('role', ['genie_admin', 'org_admin', 'operator']);
 
@@ -7,16 +8,42 @@ export const orgs = pgTable('orgs', {
   name: text('name').notNull(),
   /** Optional monthly extraction cap. null = unlimited. */
   monthlyCap: integer('monthly_cap'),
+  /** false = nobody in the company can sign in or read passports. */
+  active: boolean('active').notNull().default(true),
+  // Company profile. Null until the company completes it.
+  country: text('country'),
+  contactName: text('contact_name'),
+  phone: text('phone'),
+  email: text('email'),
+  licenceNo: text('licence_no'),
+  defaults: jsonb('defaults').$type<TripDefaults>(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const users = pgTable('users', {
   id: uuid('id').primaryKey().defaultRandom(),
   orgId: uuid('org_id').references(() => orgs.id),
+  name: text('name'),
   email: text('email').notNull().unique(),
   passwordHash: text('password_hash').notNull(),
   role: roleEnum('role').notNull().default('operator'),
   active: boolean('active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Invite codes. Only a hash is stored, so a code can be shown once, when it is created. */
+export const invites = pgTable('invites', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  codeHash: text('code_hash').notNull().unique(),
+  /** Last characters, to tell codes apart in the portal. */
+  hint: text('hint').notNull(),
+  /** Null = for a new company. Set when its first person signs up. */
+  orgId: uuid('org_id').references(() => orgs.id),
+  maxUses: integer('max_uses').notNull(),
+  uses: integer('uses').notNull().default(0),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

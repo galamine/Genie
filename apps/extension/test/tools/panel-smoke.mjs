@@ -13,6 +13,8 @@ const profile = { surname: null, givenNames: 'RAHUL KRISHNAN', sex: 'M', dateOfB
 const v = (r) => ({ status: 'verified', reason: r });
 const status = { surname: { status: 'flagged', reason: 'No surname printed: choose how to fill Family Name' }, givenNames: v('Matches MRZ'), sex: v('Matches MRZ'), dateOfBirth: v('MRZ check digit OK'), placeOfBirth: { status: 'review', reason: 'Page only' }, countryOfBirth: { status: 'review', reason: 'Guessed from place of birth' }, nationality: v('Matches MRZ'), passportNumber: v('MRZ check digit OK'), passportType: v('Matches MRZ'), issuingCountry: v('Matches MRZ'), dateOfIssue: { status: 'review', reason: 'Page only' }, dateOfExpiry: v('MRZ check digit OK'), placeOfIssue: { status: 'review', reason: 'Page only' }, motherName: { status: 'review', reason: 'Last page' }, fatherName: { status: 'review', reason: 'Last page' }, maritalStatus: { status: 'review', reason: 'No spouse printed' } };
 let extractCalls = 0;
+const signups = [];
+let orgInfo = { company: { name: 'Test Org', country: null, contactName: null, phone: null, email: null, licenceNo: null, defaults: null }, complete: false, canEdit: true };
 let holdExtract = null; // a promise keeps the next successful extract waiting, so the scan can be checked
 let failWith = null; // { status, body } or { status, html } makes the next extract fail
 await ctx.route('**/api/**', async (route) => {
@@ -22,6 +24,16 @@ await ctx.route('**/api/**', async (route) => {
     return route.fulfill({ status: f.status, contentType: f.html ? 'text/html' : 'application/json', body: f.html ?? JSON.stringify(f.body) });
   }
   if (holdExtract && u.pathname.endsWith('/extract')) await holdExtract;
+  const sent = route.request().postDataJSON?.bind(route.request());
+  if (u.pathname.endsWith('/signup')) {
+    const b = sent(); signups.push(b);
+    if (b.code === 'BAD') return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'x', code: 'INVITE_INVALID', ref: 'AA11-BB22' }) });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b.email ? { token: 'test-token', user: { name: b.name, email: b.email, role: 'org_admin', org: b.company?.name } } : { company: b.code === 'JOIN' ? 'Blue Travel' : null }) });
+  }
+  if (u.pathname.endsWith('/company')) {
+    if (route.request().method() === 'PUT') orgInfo = { company: sent(), complete: true, canEdit: true };
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(orgInfo) });
+  }
   const body = u.pathname.endsWith('/login') ? { token: 'test-token', user: { email: 'operator@example.com', role: 'operator', org: 'Test Org' } }
     : u.pathname.endsWith('/health') ? { ok: true, minExtensionVersion: '0.0.0', latestExtensionVersion: '0.1.0' }
     : u.pathname.endsWith('/extract') ? (extractCalls++, { profile, status, pages: { front: 'data_page', last: 'last_page' }, warnings: [], mrz: { present: true, checkDigitsValid: true } })
@@ -31,6 +43,40 @@ await ctx.route('**/api/**', async (route) => {
 const page = await ctx.newPage();
 const errors = []; page.on('pageerror', (e) => errors.push(e.message));
 await page.goto(`chrome-extension://${id}/src/panel/index.html`);
+// Sign up: a wrong code, joining a company, then setting up a new one.
+const signup = {};
+await page.click('text=Have an invite code?');
+await page.fill('#su-code', 'bad'); await page.click('button:has-text("Continue")');
+await page.waitForSelector('text=This invite code does not work');
+await page.fill('#su-code', 'join'); await page.click('button:has-text("Continue")');
+signup.join = await page.innerText('h1:has-text("Join")');
+signup.joinAsksCompany = await page.locator('#co-name').count();
+await page.click('text=Back to sign in'); await page.click('text=Have an invite code?');
+await page.fill('#su-code', 'new1'); await page.click('button:has-text("Continue")');
+await page.waitForSelector('text=Set up your company');
+await page.screenshot({ path: `${shots}/panel-signup.png`, fullPage: true });
+await page.fill('#su-name', 'Asha Test'); await page.fill('#su-email', 'asha@example.com'); await page.fill('#su-password', 'long enough password');
+await page.fill('#co-name', 'New Travel'); await page.selectOption('#co-country', 'OMN'); await page.fill('#co-contactName', 'Asha'); await page.fill('#co-phone', '12'); await page.fill('#co-email', 'office@example.com');
+await page.click('button:has-text("Create account")');
+await page.waitForSelector('text=The company profile is not complete');
+await page.fill('#co-phone', '+968 9000 0000');
+await page.click('button:has-text("Create account")');
+await page.waitForSelector('text=Hi Asha');
+signup.sent = signups.at(-1);
+// An older company is asked to complete its profile, in Settings.
+await page.click('text=Complete it');
+await page.fill('#co-phone', '+968 9111 1111'); await page.selectOption('#co-country', 'IND'); await page.fill('#co-contactName', 'Boss'); await page.fill('#co-email', 'boss@example.com');
+await page.click('.trip summary'); await page.selectOption('#co-residence', 'PAK'); await page.selectOption('#co-code', '+92');
+await page.click('button:has-text("Save company")');
+await page.waitForSelector('button:has-text("Saved")');
+await page.screenshot({ path: `${shots}/panel-company.png`, fullPage: true });
+signup.saved = orgInfo.company.defaults;
+orgInfo = { ...orgInfo, company: { ...orgInfo.company, defaults: { ...orgInfo.company.defaults, phoneCode: '+968' } } };
+await page.click('button[aria-label="Settings"]');
+signup.bannerGone = (await page.locator('text=Complete it').count()) === 0;
+await page.click('button[aria-label="Log out"]'); await page.click('dialog.modal button:has-text("Log out")');
+await page.waitForSelector('text=Welcome back');
+signup.companyForgotten = !(await page.evaluate(() => chrome.storage.local.get('company'))).company;
 await page.fill('input[type=email]', 'operator@example.com');
 await page.fill('input[type=password]', 'x');
 await page.click('button:has-text("Sign in")');
@@ -130,6 +176,7 @@ await page.evaluate(() => document.querySelector('main').scrollTo(0, 400));
 await page.waitForTimeout(100);
 seen.stepperPinned = await page.evaluate(() => Math.round(document.querySelector('.stepper').getBoundingClientRect().top - document.querySelector('main').getBoundingClientRect().top));
 await page.screenshot({ path: `${shots}/panel-scrolled.png` });
+seen.companyTrip = [await page.locator('summary:has-text("Trip defaults") .chip').innerText(), await page.locator('select[aria-label="Country code"]').inputValue()];
 seen.countOnStep = await page.locator('.step .dot.bad').innerText();
 seen.continueBlocked = await page.locator('.dock .btn-primary').isDisabled();
 await page.click('button:has-text("Use last given name")');
@@ -179,7 +226,7 @@ await page.click('button:has-text("New applicant")');
 await page.click('dialog.modal button:has-text("Start new")');
 await page.waitForSelector('text=Passport pages');
 const cleared = await page.evaluate(() => chrome.storage.session.get('applicant'));
-console.log(JSON.stringify({ seen, extractCalls, flaggedBefore, flaggedAfter: await page.locator('.alert-card').count(), surname,
+console.log(JSON.stringify({ signup, seen, extractCalls, flaggedBefore, flaggedAfter: await page.locator('.alert-card').count(), surname,
   storedPhone: stored.applicant?.extra.phone, storedImagesAreJpeg: stored.applicant?.images.front?.startsWith('data:image/jpeg'),
   afterReload, clearedImages: cleared.applicant?.images, errors }, null, 1));
 await ctx.close();

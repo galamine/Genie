@@ -3,18 +3,18 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { omanEvisa } from '../portals/oman-evisa';
 import type { FieldResult, FillSource } from '../portals/types';
 import * as api from './api';
-import { errorReport, GenieError, toGenieError } from './errors';
+import { CompanyCard } from './Company';
+import { GenieError, toGenieError } from './errors';
 import { Icon, Spark, SparkGlyph, Wordmark } from './icons';
 import { compressImage } from './image';
 import { applyEdit, blockers, canConfirm, contactReady, effectiveStatus, pageState, pageValues, startView, surnameChoice, type PageState, type UiStatus, type View } from './logic';
+import { Login } from './Login';
 import { detect, runFill, scan, type Detection } from './portal-bridge';
 import { Reading, Reveal, type RevealRow } from './Reading';
-import { clearApplicant, EMPTY_APPLICANT, loadAll, saveApplicant, saveAuth, saveSettings, type Applicant, type Auth, type Settings } from './store';
+import { clearApplicant, EMPTY_APPLICANT, loadAll, saveApplicant, saveAuth, saveCompanyInfo, saveSettings, tripDefaults, type Applicant, type Auth, type CompanyInfo, type Settings } from './store';
+import { Banner, COUNTRIES, ErrorCard, PHONE_CODES, VERSION } from './ui';
 
 const adapter = omanEvisa;
-const VERSION = chrome.runtime.getManifest().version;
-const COUNTRIES: [string, string][] = [['OMN', 'Oman'], ['IND', 'India'], ['ARE', 'United Arab Emirates'], ['SAU', 'Saudi Arabia'], ['QAT', 'Qatar'], ['KWT', 'Kuwait'], ['BHR', 'Bahrain'], ['PAK', 'Pakistan'], ['BGD', 'Bangladesh'], ['LKA', 'Sri Lanka'], ['NPL', 'Nepal'], ['PHL', 'Philippines'], ['GBR', 'United Kingdom'], ['USA', 'United States']];
-const PHONE_CODES = ['+91', '+968', '+971', '+92', '+880', '+94', '+977', '+63'];
 const HIDDEN_IN_REVIEW: ProfileKey[] = ['address'];
 const COUNTRY_KEYS = ['nationality', 'issuingCountry', 'countryOfBirth'];
 
@@ -43,6 +43,7 @@ export function App() {
   const [ready, setReady] = useState(false);
   const [auth, setAuth] = useState<Auth | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [org, setOrg] = useState<CompanyInfo | null>(null);
   const [a, setA] = useState<Applicant>(EMPTY_APPLICANT);
   const [busy, setBusy] = useState(false);
   const [revealing, setRevealing] = useState(false);
@@ -59,7 +60,7 @@ export function App() {
   const fillRef = useRef(0); // same for a fill that ends after logout or a new applicant
   const readRef = useRef(0); // logging out bumps this, so a reply that arrives later is dropped
 
-  useEffect(() => { loadAll().then((s) => { setAuth(s.auth); setSettings(s.settings); setA(s.applicant); setView(startView(s.applicant)); setReady(true); }); }, []);
+  useEffect(() => { loadAll().then((s) => { setAuth(s.auth); setSettings(s.settings); setOrg(s.company); setA(s.applicant); setView(startView(s.applicant)); setReady(true); }); }, []);
   useEffect(() => { mainRef.current?.scrollTo(0, 0); }, [view]);
   useEffect(() => {
     const onReject = () => setError(new GenieError('UNEXPECTED'));
@@ -72,6 +73,14 @@ export function App() {
     if (!settings) return;
     api.health(settings.apiUrl).then((h) => setUpdateRequired(api.versionLt(VERSION, h.minExtensionVersion) ? h.minExtensionVersion : null)).catch(() => {});
   }, [settings?.apiUrl]);
+
+  const keepOrg = (info: CompanyInfo) => { setOrg(info); saveCompanyInfo(info); };
+  useEffect(() => {
+    if (!auth || !settings) return;
+    let current = true; // the company is a nicety: if it cannot be loaded, the saved copy stays
+    api.company(settings.apiUrl, auth.token).then((info) => current && keepOrg(info)).catch(() => {});
+    return () => { current = false; };
+  }, [auth?.token, settings?.apiUrl]);
 
   useEffect(() => {
     const refresh = () => detect(adapter).then(setDet).catch(() => setDet(null));
@@ -87,7 +96,7 @@ export function App() {
   if (!auth) return <Login notice={error} settings={settings} onSettings={(s) => { setSettings(s); saveSettings(s); }} onLogin={(x) => { setError(null); setAuth(x); saveAuth(x); }} />;
 
   const dropFill = () => { stopRef.current = true; fillRef.current++; setLive(null); };
-  const logout = async () => { readRef.current++; dropFill(); setView(0); setRevealing(false); await saveAuth(null); await clearApplicant(); setAuth(null); setA(EMPTY_APPLICANT); setBusy(false); };
+  const logout = async () => { readRef.current++; dropFill(); setView(0); setRevealing(false); await saveAuth(null); await clearApplicant(); setAuth(null); setOrg(null); setShowSettings(false); setA(EMPTY_APPLICANT); setBusy(false); };
   const hasData = !!(a.profile || a.images.front || a.images.last);
   const askLogout = () => setAsk({
     title: 'Log out of Genie?', confirm: 'Log out', danger: true, run: logout,
@@ -128,12 +137,13 @@ export function App() {
     try {
       const r = await api.extract(settings.apiUrl, auth.token, a.images.front, a.images.last, adapter.id);
       if (read !== readRef.current) return;
-      update({ ...a, result: r, profile: r.profile, status: r.status, confirmed: [], fills: undefined });
+      update({ ...a, extra: a.extra.phone ? a.extra : { ...a.extra, phoneCode: tripDefaults(settings, org).phoneCode }, result: r, profile: r.profile, status: r.status, confirmed: [], fills: undefined });
       setRevealing(true);
     } catch (e) { if (read === readRef.current) handleApiError(e); } finally { if (read === readRef.current) setBusy(false); }
   };
 
-  const source: FillSource | null = a.profile ? { profile: a.profile, extra: a.extra, defaults: settings.defaults } : null;
+  const trip = tripDefaults(settings, org);
+  const source: FillSource | null = a.profile ? { profile: a.profile, extra: a.extra, defaults: trip } : null;
   const step = adapter.steps.find((s) => s.key === det?.step) ?? null;
   const stepBlockers = blockers(a, step, source);
 
@@ -162,7 +172,7 @@ export function App() {
   const flaggedKeys = keys.filter((k) => effectiveStatus(a, k)?.status === 'flagged');
   const otherKeys = keys.filter((k) => !flaggedKeys.includes(k));
   const contactOk = contactReady(a);
-  const firstName = auth.user.email.split('@')[0].split(/[._-]/)[0];
+  const firstName = auth.user.name?.split(' ')[0] || auth.user.email.split('@')[0].split(/[._-]/)[0];
 
   const pages = adapter.steps.map((s) => ({ spec: s, here: s.key === step?.key, fill: a.fills?.[s.key], state: source ? pageState(a.fills?.[s.key], pageValues(s, source)) : 'todo' as PageState }));
   const reading = busy || revealing;
@@ -179,7 +189,7 @@ export function App() {
         </div>
         <div class="actions">
           <button class="icon-btn" aria-label="Refresh" title="Refresh (keeps your data)" onClick={refresh}><Icon name="refresh" /></button>
-          <button class="icon-btn" aria-label="Settings" title="Settings" onClick={() => setShowSettings(!showSettings)}><Icon name="sliders" /></button>
+          <button class="icon-btn" aria-label="Settings" title="Settings" onClick={() => { setShowSettings(!showSettings); mainRef.current?.scrollTo(0, 0); }}><Icon name="sliders" /></button>
           <button class="icon-btn" aria-label="Log out" title="Log out" onClick={askLogout}><Icon name="logout" /></button>
         </div>
       </header>
@@ -189,6 +199,8 @@ export function App() {
       <main class="scroll" ref={mainRef}>
         {updateRequired && <Banner kind="bad">This Genie version is out of date. Update to v{updateRequired} or newer before filling.</Banner>}
         {error && <ErrorCard error={error} onClose={() => setError(null)} onRetry={!a.result && a.images.front && a.images.last && !busy ? doExtract : undefined} />}
+        {org && !org.complete && org.canEdit && !showSettings && !reading && <Banner kind="warn">Your company profile is not complete. <button class="link" onClick={() => setShowSettings(true)}>Complete it</button></Banner>}
+        {showSettings && org?.company && <CompanyCard key={org.company.name} info={org} apiUrl={settings.apiUrl} token={auth.token} onSaved={keepOrg} />}
         {showSettings && <SettingsCard settings={settings} onChange={(s) => { setSettings(s); saveSettings(s); }} onScan={det?.onPortal ? doScan : undefined} />}
         {busy && <Reading images={a.images} />}
         {!reading && <section class="hero">
@@ -278,17 +290,19 @@ export function App() {
 
             <section class="section">
               <details class="card">
-                <summary class="card-head" style={{ padding: '10px' }}><Icon name="plane" />Trip defaults<span class="chip chip-info">{settings.defaults.applying} · {settings.defaults.lastDest} · {settings.defaults.residence}</span><Icon name="chevron" /></summary>
+                <summary class="card-head" style={{ padding: '10px' }}><Icon name="plane" />Trip defaults<span class="chip chip-info">{trip.applying} · {trip.lastDest} · {trip.residence}</span><Icon name="chevron" /></summary>
                 <div class="list">
                   {([['applying', 'Applying for'], ['lastDest', 'Last destination'], ['residence', 'Lives in']] as const).map(([k, label]) => (
                     <div class="item"><span class="k">{label}</span>
-                      <span class="v"><select value={settings.defaults[k]} onChange={(e) => { const s = { ...settings, defaults: { ...settings.defaults, [k]: e.currentTarget.value } }; setSettings(s); saveSettings(s); }}>
+                      <span class="v"><select value={trip[k]} onChange={(e) => { const { applying, lastDest, residence } = trip; const s = { ...settings, customDefaults: true, defaults: { applying, lastDest, residence, [k]: e.currentTarget.value } }; setSettings(s); saveSettings(s); }}>
                         {COUNTRIES.map(([iso, n]) => <option value={iso}>{n}</option>)}
                       </select></span>
                     </div>
                   ))}
                 </div>
-                <p class="tiny" style={{ margin: '8px 10px 4px' }}>Saved on this browser for every applicant.</p>
+                <p class="tiny" style={{ margin: '8px 10px 4px' }}>{settings.customDefaults && org?.company?.defaults
+                  ? <>Changed on this browser. <button class="link" onClick={() => { const s = { ...settings, customDefaults: false }; setSettings(s); saveSettings(s); }}>Use company settings</button></>
+                  : org?.company?.defaults ? 'From your company profile. Changes here stay on this browser.' : 'Saved on this browser for every applicant.'}</p>
               </details>
             </section>
           </>
@@ -482,64 +496,6 @@ function ConfirmDialog({ title, body, confirm, danger, run, onClose }: Confirmat
         </div>
       </div>
     </dialog>
-  );
-}
-
-function ErrorCard({ error, onClose, onRetry }: { error: GenieError; onClose?: () => void; onRetry?: () => void }) {
-  const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
-  useEffect(() => setCopied(null), [error]);
-  const info = ERRORS[error.code];
-  const copy = () => navigator.clipboard.writeText(errorReport(error, VERSION)).then(() => setCopied('yes'), () => setCopied('no'));
-  return (
-    <div class="error-card" role="alert">
-      <div class="t"><Icon name="alert" size={16} /><span class="grow">{info.title}</span>
-        {onClose && <button type="button" class="x" aria-label="Dismiss" onClick={onClose}><Icon name="x" size={14} /></button>}
-      </div>
-      <p>{info.help}</p>
-      <div class="row">
-        {info.action === 'retry' && onRetry && <button type="button" class="btn btn-primary btn-sm" onClick={onRetry}><Icon name="refresh" size={13} />Try again</button>}
-        <button type="button" class="btn btn-light btn-sm" onClick={copy}><Icon name={copied === 'yes' ? 'check' : 'copy'} size={13} />{copied === 'yes' ? 'Copied' : copied === 'no' ? 'Copy failed' : 'Copy details'}</button>
-        <span class="grow" />{error.ref && <span class="ref">Ref {error.ref}</span>}
-      </div>
-    </div>
-  );
-}
-
-function Banner({ kind, children, onClose }: { kind: 'bad' | 'warn'; children: preact.ComponentChildren; onClose?: () => void }) {
-  return (
-    <div class={`banner banner-${kind}`} role={kind === 'bad' ? 'alert' : undefined}>
-      <Icon name="alert" size={15} /><span>{children}</span>
-      {onClose && <button class="x" aria-label="Dismiss" onClick={onClose}><Icon name="x" size={14} /></button>}
-    </div>
-  );
-}
-
-function Login({ notice, settings, onLogin, onSettings }: { notice: GenieError | null; settings: Settings; onLogin: (a: Auth) => void; onSettings: (s: Settings) => void }) {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [err, setErr] = useState<GenieError | null>(notice);
-  const [busy, setBusy] = useState(false);
-  const submit = async (e: Event) => {
-    e.preventDefault(); setBusy(true); setErr(null);
-    try { onLogin(await api.login(settings.apiUrl, email, password)); } catch (x) { setErr(toGenieError(x)); } finally { setBusy(false); }
-  };
-  return (
-    <form class="login" onSubmit={submit}>
-      <div class="row" style={{ gap: '12px' }}><Spark size={48} /><Wordmark height={40} /></div>
-      <div>
-        <h1>Welcome back</h1>
-        <p class="muted" style={{ margin: 0 }}>Read a passport once. Fill the visa form in seconds.</p>
-      </div>
-      <div class="field" style={{ marginTop: '14px' }}><label for="le">Email</label><input id="le" type="email" autoComplete="username" value={email} onInput={(e) => setEmail(e.currentTarget.value)} required /></div>
-      <div class="field"><label for="lp">Password</label><input id="lp" type="password" autoComplete="current-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} required /></div>
-      {err && <ErrorCard error={err} />}
-      <button class="btn btn-primary btn-block" style={{ marginTop: '6px' }} disabled={busy}><span class="spark"><SparkGlyph /></span>{busy ? 'Signing in…' : 'Sign in'}</button>
-      <details class="foot">
-        <summary class="tiny">Server · {settings.apiUrl.replace(/^https?:\/\//, '')}</summary>
-        <div class="field" style={{ marginTop: '6px' }}><input aria-label="Server URL" value={settings.apiUrl} onChange={(e) => onSettings({ ...settings, apiUrl: e.currentTarget.value.trim() })} /></div>
-      </details>
-      <p class="tiny" style={{ textAlign: 'center', margin: 0 }}>by Galamane · v{VERSION}</p>
-    </form>
   );
 }
 

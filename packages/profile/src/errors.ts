@@ -22,6 +22,11 @@ export const ERRORS = {
   SESSION_EXPIRED: { title: 'Please sign in again', help: 'Your session ended. The current applicant is still saved.', action: 'login' },
   ACCOUNT_DISABLED: { title: 'This account is not active', help: 'Ask your Genie administrator to turn it back on.', action: 'login' },
   LIMIT_REACHED: { title: 'Monthly limit reached', help: "Your organisation has used all its passport reads for this month. Contact Galamane to raise the limit.", action: 'support' },
+  INVITE_INVALID: { title: 'This invite code does not work', help: 'Check it for typing mistakes. It may also have expired or been used up: ask Galamane for a new one.', action: 'none' },
+  EMAIL_TAKEN: { title: 'This email already has an account', help: 'Go back and sign in instead.', action: 'none' },
+  SIGNUP_DETAILS: { title: 'Some details are missing', help: 'Enter your name, a valid email and a password of at least 10 characters.', action: 'none' },
+  COMPANY_DETAILS: { title: 'The company profile is not complete', help: 'Fill in the company name, country, contact person, phone and email.', action: 'none' },
+  NOT_ALLOWED: { title: 'You do not have access to this', help: 'Ask your company admin or Galamane.', action: 'none' },
   // Reading service
   SERVICE_SETUP: { title: 'Passport reading is not set up correctly', help: 'This is a problem on our side, not with your images. Trying again will not help. Send the details to Galamane.', action: 'support' },
   SERVICE_BUSY: { title: 'Passport reading is busy', help: 'Wait a minute, then try again. Your images are kept.', action: 'retry' },
