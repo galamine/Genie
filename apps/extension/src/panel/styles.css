@@ -140,6 +140,14 @@ button, input, select { font: inherit; color: inherit; }
 .banner-warn { background: var(--warn-bg); color: var(--warn); }
 .banner .x { margin-left: auto; background: none; border: 0; color: inherit; cursor: pointer; padding: 0; }
 
+/* Errors: what happened, what to do, copy for support */
+.error-card { background: var(--bad-bg); border-radius: var(--r-lg); padding: 12px; margin: 8px 0; }
+.error-card .t { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--bad); }
+.error-card .x { background: none; border: 0; padding: 4px; color: inherit; cursor: pointer; }
+.error-card p { margin: 4px 0 10px 24px; font-size: 12px; color: var(--text); }
+.error-card .row { margin-left: 24px; }
+.error-card .ref { font: 11px var(--mono); color: var(--text-2); }
+
 /* Footer (sticky fill dock) */
 .dock { border-top: 1px solid var(--line); background: rgba(255,255,255,.96); padding: 12px 16px 14px; max-height: 50%; overflow: auto; }
 .dock .where { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 12px; color: var(--text-2); }

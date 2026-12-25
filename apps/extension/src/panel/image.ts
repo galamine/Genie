@@ -2,16 +2,17 @@
  * Client-side compression so uploads stay well under Vercel's 4.5 MB body limit.
  * JPG / PNG / WebP only (no PDF, no HEIC). Output: JPEG, longest side ≤ 2000 px, quality 0.85.
  */
+import { GenieError } from './errors';
+
 const ACCEPTED = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_SIDE = 2000;
 
 export async function compressImage(file: Blob): Promise<string> {
   if (!ACCEPTED.includes(file.type)) {
-    throw new Error(/heic|heif/i.test(file.type) ? 'iPhone HEIC photos are not supported: convert to JPG first.'
-      : file.type === 'application/pdf' ? 'PDF is not supported: please upload a JPG, PNG or WebP image.'
-      : 'Please upload a JPG, PNG or WebP image.');
+    const name = file instanceof File ? file.name : ''; // Windows often reports no type for HEIC
+    throw new GenieError(/hei[cf]/i.test(file.type) || /\.hei[cf]$/i.test(name) ? 'HEIC_FILE' : file.type === 'application/pdf' ? 'PDF_FILE' : 'FILE_TYPE');
   }
-  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => { throw new GenieError('IMAGE_DAMAGED'); });
   const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
   const w = Math.round(bitmap.width * scale), h = Math.round(bitmap.height * scale);
   const canvas = new OffscreenCanvas(w, h);

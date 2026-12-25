@@ -1,11 +1,12 @@
-import { FIELD_LABELS, isoToDmy, PROFILE_KEYS, type ProfileKey } from '@genie/profile';
+import { ERRORS, FIELD_LABELS, isoToDmy, PROFILE_KEYS, type ProfileKey } from '@genie/profile';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { omanEvisa } from '../portals/oman-evisa';
 import type { FieldResult, FillSource } from '../portals/types';
 import * as api from './api';
+import { errorReport, GenieError, toGenieError } from './errors';
 import { Icon, Spark, SparkGlyph, Wordmark } from './icons';
 import { compressImage } from './image';
-import { applyEdit, blockers, effectiveStatus, surnameChoice, type UiStatus } from './logic';
+import { applyEdit, blockers, canConfirm, effectiveStatus, surnameChoice, type UiStatus } from './logic';
 import { detect, runFill, scan, type Detection } from './portal-bridge';
 import { clearApplicant, EMPTY_APPLICANT, loadAll, saveApplicant, saveAuth, saveSettings, type Applicant, type Auth, type Settings } from './store';
 
@@ -29,7 +30,7 @@ export function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [a, setA] = useState<Applicant>(EMPTY_APPLICANT);
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<GenieError | null>(null);
   const [det, setDet] = useState<Detection | null>(null);
   const [results, setResults] = useState<{ step: string; items: FieldResult[]; end?: string } | null>(null);
   const [filling, setFilling] = useState(false);
@@ -38,6 +39,11 @@ export function App() {
   const stopRef = useRef(false);
 
   useEffect(() => { loadAll().then((s) => { setAuth(s.auth); setSettings(s.settings); setA(s.applicant); setReady(true); }); }, []);
+  useEffect(() => {
+    const onReject = () => setError(new GenieError('UNEXPECTED'));
+    window.addEventListener('unhandledrejection', onReject);
+    return () => window.removeEventListener('unhandledrejection', onReject);
+  }, []);
   const update = useCallback((next: Applicant) => { setA(next); saveApplicant(next); }, []);
 
   useEffect(() => {
@@ -56,12 +62,13 @@ export function App() {
   }, []);
 
   if (!ready || !settings) return null;
-  if (!auth) return <Login settings={settings} onSettings={(s) => { setSettings(s); saveSettings(s); }} onLogin={(x) => { setAuth(x); saveAuth(x); }} />;
+  if (!auth) return <Login notice={error} settings={settings} onSettings={(s) => { setSettings(s); saveSettings(s); }} onLogin={(x) => { setError(null); setAuth(x); saveAuth(x); }} />;
 
   const logout = async () => { await saveAuth(null); await clearApplicant(); setAuth(null); setA(EMPTY_APPLICANT); setResults(null); };
   const handleApiError = (e: unknown) => {
-    if (e instanceof api.ApiError && e.status === 401) { saveAuth(null); setAuth(null); setError(`${e.message}. Your applicant data is kept.`); }
-    else setError(e instanceof Error ? e.message : String(e));
+    const err = toGenieError(e);
+    if (ERRORS[err.code].action === 'login') { saveAuth(null); setAuth(null); }
+    setError(err);
   };
   const newApplicant = () => {
     if (a.profile && !confirm(`This clears ${a.profile.givenNames ?? ''} ${a.profile.surname ?? ''}'s data. Continue?`)) return;
@@ -70,10 +77,15 @@ export function App() {
   const setImage = async (k: 'front' | 'last', file: Blob | undefined) => {
     if (!file) return;
     setError(null);
-    try { update({ ...a, images: { ...a.images, [k]: await compressImage(file) } }); } catch (e) { setError((e as Error).message); }
+    try {
+      const image = await compressImage(file);
+      if (image === a.images[k === 'front' ? 'last' : 'front']) throw new GenieError('SAME_IMAGE');
+      update({ ...a, images: { ...a.images, [k]: image } });
+    } catch (e) { setError(toGenieError(e)); }
   };
   const doExtract = async () => {
     if (!a.images.front || !a.images.last) return;
+    if (a.images.front === a.images.last) { setError(new GenieError('SAME_IMAGE')); return; }
     setBusy('Reading passport…'); setError(null);
     try {
       const r = await api.extract(settings.apiUrl, auth.token, a.images.front, a.images.last, adapter.id);
@@ -131,7 +143,7 @@ export function App() {
 
       <main class="scroll">
         {updateRequired && <Banner kind="bad">This Genie version is out of date. Update to v{updateRequired} or newer before filling.</Banner>}
-        {error && <Banner kind="bad" onClose={() => setError(null)}>{error}</Banner>}
+        {error && <ErrorCard error={error} onClose={() => setError(null)} onRetry={!a.result && a.images.front && a.images.last && !busy ? doExtract : undefined} />}
         {showSettings && <SettingsCard settings={settings} onChange={(s) => { setSettings(s); saveSettings(s); }} onScan={det?.onPortal ? doScan : undefined} />}
 
         {/* Hero: the current applicant */}
@@ -344,7 +356,7 @@ function AlertField({ k, a, update }: { k: ProfileKey; a: Applicant; update: (x:
             <button class="btn btn-soft btn-sm" onClick={() => update(surnameChoice(a, 'last-given'))}>Use last given name</button>
             <button class="btn btn-soft btn-sm" onClick={() => update(surnameChoice(a, 'repeat'))}>Repeat given names</button>
           </>
-        ) : <button class="btn btn-soft btn-sm" onClick={() => update({ ...a, confirmed: [...a.confirmed, k] })}><Icon name="check" size={13} />Confirm as is</button>}
+        ) : canConfirm(a, k) && <button class="btn btn-soft btn-sm" onClick={() => update({ ...a, confirmed: [...a.confirmed, k] })}><Icon name="check" size={13} />Confirm as is</button>}
       </div>
     </div>
   );
@@ -366,6 +378,26 @@ function Drop({ label, hint, src, onFile }: { label: string; hint: string; src: 
   );
 }
 
+function ErrorCard({ error, onClose, onRetry }: { error: GenieError; onClose?: () => void; onRetry?: () => void }) {
+  const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
+  useEffect(() => setCopied(null), [error]);
+  const info = ERRORS[error.code];
+  const copy = () => navigator.clipboard.writeText(errorReport(error, VERSION)).then(() => setCopied('yes'), () => setCopied('no'));
+  return (
+    <div class="error-card" role="alert">
+      <div class="t"><Icon name="alert" size={16} /><span class="grow">{info.title}</span>
+        {onClose && <button type="button" class="x" aria-label="Dismiss" onClick={onClose}><Icon name="x" size={14} /></button>}
+      </div>
+      <p>{info.help}</p>
+      <div class="row">
+        {info.action === 'retry' && onRetry && <button type="button" class="btn btn-primary btn-sm" onClick={onRetry}><Icon name="refresh" size={13} />Try again</button>}
+        <button type="button" class="btn btn-light btn-sm" onClick={copy}><Icon name={copied === 'yes' ? 'check' : 'copy'} size={13} />{copied === 'yes' ? 'Copied' : copied === 'no' ? 'Copy failed' : 'Copy details'}</button>
+        <span class="grow" />{error.ref && <span class="ref">Ref {error.ref}</span>}
+      </div>
+    </div>
+  );
+}
+
 function Banner({ kind, children, onClose }: { kind: 'bad' | 'warn'; children: preact.ComponentChildren; onClose?: () => void }) {
   return (
     <div class={`banner banner-${kind}`} role={kind === 'bad' ? 'alert' : undefined}>
@@ -375,14 +407,14 @@ function Banner({ kind, children, onClose }: { kind: 'bad' | 'warn'; children: p
   );
 }
 
-function Login({ settings, onLogin, onSettings }: { settings: Settings; onLogin: (a: Auth) => void; onSettings: (s: Settings) => void }) {
+function Login({ notice, settings, onLogin, onSettings }: { notice: GenieError | null; settings: Settings; onLogin: (a: Auth) => void; onSettings: (s: Settings) => void }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [err, setErr] = useState<string | null>(null);
+  const [err, setErr] = useState<GenieError | null>(notice);
   const [busy, setBusy] = useState(false);
   const submit = async (e: Event) => {
     e.preventDefault(); setBusy(true); setErr(null);
-    try { onLogin(await api.login(settings.apiUrl, email, password)); } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
+    try { onLogin(await api.login(settings.apiUrl, email, password)); } catch (x) { setErr(toGenieError(x)); } finally { setBusy(false); }
   };
   return (
     <form class="login" onSubmit={submit}>
@@ -393,7 +425,7 @@ function Login({ settings, onLogin, onSettings }: { settings: Settings; onLogin:
       </div>
       <div class="field" style={{ marginTop: '14px' }}><label for="le">Email</label><input id="le" type="email" autoComplete="username" value={email} onInput={(e) => setEmail(e.currentTarget.value)} required /></div>
       <div class="field"><label for="lp">Password</label><input id="lp" type="password" autoComplete="current-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} required /></div>
-      {err && <Banner kind="bad">{err}</Banner>}
+      {err && <ErrorCard error={err} />}
       <button class="btn btn-primary btn-block" style={{ marginTop: '6px' }} disabled={busy}><span class="spark"><SparkGlyph /></span>{busy ? 'Signing in…' : 'Sign in'}</button>
       <details class="foot">
         <summary class="tiny">Server · {settings.apiUrl.replace(/^https?:\/\//, '')}</summary>

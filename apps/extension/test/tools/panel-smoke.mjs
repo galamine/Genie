@@ -11,8 +11,13 @@ const profile = { surname: null, givenNames: 'RAHUL KRISHNAN', sex: 'M', dateOfB
 const v = (r) => ({ status: 'verified', reason: r });
 const status = { surname: { status: 'flagged', reason: 'No surname printed: choose how to fill Family Name' }, givenNames: v('Matches MRZ'), sex: v('Matches MRZ'), dateOfBirth: v('MRZ check digit OK'), placeOfBirth: { status: 'review', reason: 'Page only' }, countryOfBirth: { status: 'review', reason: 'Guessed from place of birth' }, nationality: v('Matches MRZ'), passportNumber: v('MRZ check digit OK'), passportType: v('Matches MRZ'), issuingCountry: v('Matches MRZ'), dateOfIssue: { status: 'review', reason: 'Page only' }, dateOfExpiry: v('MRZ check digit OK'), placeOfIssue: { status: 'review', reason: 'Page only' }, motherName: { status: 'review', reason: 'Last page' }, fatherName: { status: 'review', reason: 'Last page' }, maritalStatus: { status: 'review', reason: 'No spouse printed' } };
 let extractCalls = 0;
-await ctx.route('http://localhost:3000/api/**', async (route) => {
+let failWith = null; // { status, body } or { status, html } makes the next extract fail
+await ctx.route('**/api/**', async (route) => {
   const u = new URL(route.request().url());
+  if (failWith && u.pathname.endsWith('/extract')) {
+    const f = failWith; failWith = null;
+    return route.fulfill({ status: f.status, contentType: f.html ? 'text/html' : 'application/json', body: f.html ?? JSON.stringify(f.body) });
+  }
   const body = u.pathname.endsWith('/login') ? { token: 'test-token', user: { email: 'operator@example.com', role: 'operator', org: 'Test Org' } }
     : u.pathname.endsWith('/health') ? { ok: true, minExtensionVersion: '0.0.0', latestExtensionVersion: '0.1.0' }
     : u.pathname.endsWith('/extract') ? (extractCalls++, { profile, status, pages: { front: 'data_page', last: 'last_page' }, warnings: [], mrz: { present: true, checkDigitsValid: true } })
@@ -31,9 +36,48 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const inputs = await page.$$('input[type=file]');
 await inputs[0].setInputFiles({ name: 'front.png', mimeType: 'image/png', buffer: png });
 await page.waitForSelector('.drop.has');
-await (await page.$$('input[type=file]'))[1].setInputFiles({ name: 'last.png', mimeType: 'image/png', buffer: png });
+const lastInput = async () => (await page.$$('input[type=file]'))[1];
+const card = () => page.locator('.error-card');
+const seen = {};
+// The same photo in both slots is refused before anything is uploaded.
+await (await lastInput()).setInputFiles({ name: 'last.png', mimeType: 'image/png', buffer: png });
+await page.waitForSelector('.error-card');
+seen.sameImage = await card().innerText();
+seen.sameImageNotAdded = (await page.locator('.drop.has').count()) === 1;
+await page.screenshot({ path: `${shots}/panel-error-same-image.png` });
+await (await lastInput()).setInputFiles({ name: 'IMG_1.HEIC', mimeType: 'image/heic', buffer: png });
+await page.waitForSelector('text=HEIC photos are not supported');
+const other = Buffer.from(await page.evaluate(() => {
+  const c = document.createElement('canvas'); c.width = c.height = 40;
+  c.getContext('2d').fillRect(0, 0, 20, 40);
+  return c.toDataURL('image/png').split(',')[1];
+}), 'base64');
+await (await lastInput()).setInputFiles({ name: 'last.png', mimeType: 'image/png', buffer: other });
 await page.waitForFunction(() => document.querySelectorAll('.drop.has').length === 2);
-// HEIC rejected
+// Server errors: text comes from the shared catalogue, with a reference and a copyable report.
+await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+failWith = { status: 502, body: { error: 'x', code: 'SERVICE_SETUP', ref: 'AB12-CD34' } };
+await page.click('button:has-text("Read passport")');
+await page.waitForSelector('text=not set up correctly');
+seen.setupHasRetry = await card().locator('button:has-text("Try again")').count();
+await page.screenshot({ path: `${shots}/panel-error-setup.png` });
+await card().locator('button:has-text("Copy details")').click();
+await page.waitForSelector('text=Copied');
+seen.report = await page.evaluate(() => navigator.clipboard.readText());
+failWith = { status: 504, html: '<h1>FUNCTION_INVOCATION_TIMEOUT</h1>' };
+await page.click('button:has-text("Read passport")');
+await page.waitForSelector('text=Reading took too long');
+seen.timeoutHasRetry = await card().locator('button:has-text("Try again")').count();
+failWith = { status: 401, body: { error: 'x', code: 'SESSION_EXPIRED', ref: 'EE12-CD34' } };
+await card().locator('button:has-text("Try again")').click();
+await page.waitForSelector('form.login .error-card');
+seen.sessionNoticeOnLogin = await card().innerText();
+await page.fill('input[type=email]', 'operator@example.com');
+await page.fill('input[type=password]', 'x');
+await page.click('button:has-text("Sign in")');
+await page.waitForSelector('.drop.has');
+seen.imagesKept = await page.locator('.drop.has').count();
+seen.errorGone = (await card().count()) === 0;
 await page.click('button:has-text("Read passport")');
 await page.waitForSelector('text=Passport details');
 await page.screenshot({ path: `${shots}/panel-review.png`, fullPage: true });
@@ -51,7 +95,7 @@ page.once('dialog', (d) => d.accept());
 await page.click('button:has-text("New applicant")');
 await page.waitForSelector('text=Passport pages');
 const cleared = await page.evaluate(() => chrome.storage.session.get('applicant'));
-console.log(JSON.stringify({ extractCalls, flaggedBefore, flaggedAfter: await page.locator('.chip-bad').count(), surname,
+console.log(JSON.stringify({ seen, extractCalls, flaggedBefore, flaggedAfter: await page.locator('.chip-bad').count(), surname,
   storedPhone: stored.applicant?.extra.phone, storedImagesAreJpeg: stored.applicant?.images.front?.startsWith('data:image/jpeg'),
   afterReload, clearedImages: cleared.applicant?.images, errors }, null, 1));
 await ctx.close();

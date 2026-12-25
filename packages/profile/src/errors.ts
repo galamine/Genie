@@ -1,0 +1,38 @@
+/**
+ * Every error an operator can see, in one place. The API sends only a code and a reference; the panel shows this text.
+ * Wording: say what happened, then what to do. No jargon, never any passport data.
+ */
+export type ErrorAction = 'retry' | 'images' | 'login' | 'support' | 'none';
+interface ErrorInfo { title: string; help: string; action: ErrorAction }
+
+export const ERRORS = {
+  // Images
+  SAME_IMAGE: { title: 'Same image used twice', help: 'The front page and last page are the same photo. Add the other page of the passport.', action: 'images' },
+  TWO_FRONT_PAGES: { title: 'Both images show the photo page', help: "Replace one of them with the passport's last page, the one with the parents' names and address.", action: 'images' },
+  NO_PHOTO_PAGE: { title: 'Passport photo page not found', help: 'Add a clear photo of the page with the picture and the two lines of <<< at the bottom.', action: 'images' },
+  HEIC_FILE: { title: 'iPhone HEIC photos are not supported', help: 'Convert the photo to JPG, then add it again.', action: 'images' },
+  PDF_FILE: { title: 'PDF files are not supported', help: 'Add a JPG, PNG or WebP image of the page.', action: 'images' },
+  FILE_TYPE: { title: 'This file type is not supported', help: 'Add a JPG, PNG or WebP image.', action: 'images' },
+  IMAGE_DAMAGED: { title: 'This image could not be opened', help: 'The file may be damaged. Take or save the photo again.', action: 'images' },
+  IMAGE_TOO_LARGE: { title: 'The image is too large', help: 'Use a smaller photo of the page.', action: 'images' },
+  // Account
+  LOGIN_FAILED: { title: 'Wrong email or password', help: 'Check both and try again.', action: 'none' },
+  LOGIN_DETAILS: { title: 'Email and password are required', help: 'Enter a valid email address and your password.', action: 'none' },
+  LOGIN_LOCKED: { title: 'Too many failed attempts', help: 'Wait 15 minutes, then try again.', action: 'none' },
+  SESSION_EXPIRED: { title: 'Please sign in again', help: 'Your session ended. The current applicant is still saved.', action: 'login' },
+  ACCOUNT_DISABLED: { title: 'This account is not active', help: 'Ask your Genie administrator to turn it back on.', action: 'login' },
+  LIMIT_REACHED: { title: 'Monthly limit reached', help: "Your organisation has used all its passport reads for this month. Contact Galamane to raise the limit.", action: 'support' },
+  // Reading service
+  SERVICE_SETUP: { title: 'Passport reading is not set up correctly', help: 'This is a problem on our side, not with your images. Trying again will not help. Send the details to Galamane.', action: 'support' },
+  SERVICE_BUSY: { title: 'Passport reading is busy', help: 'Wait a minute, then try again. Your images are kept.', action: 'retry' },
+  SERVICE_TIMEOUT: { title: 'Reading took too long', help: 'Try again. If it keeps happening, use sharper or smaller photos.', action: 'retry' },
+  READ_FAILED: { title: 'The passport could not be read', help: 'Try again. If it keeps happening, retake the photos flat, sharp and without glare.', action: 'retry' },
+  // General
+  OFFLINE: { title: 'Cannot reach Genie', help: 'Check your internet connection, then try again. Your data is kept.', action: 'retry' },
+  BAD_REQUEST: { title: 'Genie sent something the server did not accept', help: 'Reload the extension. If it happens again, send the details to Galamane.', action: 'support' },
+  SERVER_ERROR: { title: 'Something went wrong on our side', help: 'Try again in a moment. If it keeps happening, send the details to Galamane.', action: 'retry' },
+  UNEXPECTED: { title: 'Something went wrong in Genie', help: 'Close and reopen the panel. If it happens again, send the details to Galamane.', action: 'support' },
+} satisfies Record<string, ErrorInfo>;
+
+export type ErrorCode = keyof typeof ERRORS;
+export const isErrorCode = (c: unknown): c is ErrorCode => typeof c === 'string' && Object.hasOwn(ERRORS, c);
