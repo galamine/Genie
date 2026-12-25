@@ -1,6 +1,6 @@
 /**
  * Create (or re-activate) a user, creating the org if needed. Prints a generated password once.
- *   npm run user:add -w @genie/api -- --email ops@agency.example --org "Agency name" [--role operator|org_admin|genie_admin]
+ *   node --env-file=apps/api/.env --import tsx apps/api/scripts/user-add.ts --email ops@agency.example --org "Agency name" [--role operator|org_admin|genie_admin]
  */
 import { randomBytes } from 'node:crypto';
 import { parseArgs } from 'node:util';

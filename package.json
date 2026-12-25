@@ -12,11 +12,10 @@
     "build": "npm run build -w @genie/extension",
     "test": "vitest run",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "prototype": "node -e \"require('child_process').exec((process.platform==='win32'?'start \\\"\\\" ':'open ')+'prototypes/side-panel/index.html')\"",
     "smoke": "npm run smoke -w @genie/extension"
   },
   "devDependencies": {
-    "typescript": "latest",
-    "vitest": "latest"
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   }
 }
