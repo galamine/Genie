@@ -7,8 +7,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
-import { extractWithGemini } from '../lib/gemini.js';
-import { verify } from '../lib/verify.js';
+import { readPassport } from '../lib/read.js';
 
 const files = process.argv.slice(2);
 if (files.length < 2) { console.error('Usage: extract:sample <image> <image> [more images…]'); process.exit(1); }
@@ -17,8 +16,7 @@ const root = resolve(import.meta.dirname, '../../..');
 const load = (p: string) => ({ data: readFileSync(resolve(root, p)), mimeType: mime(p) });
 
 const t = Date.now();
-const { raw, usage } = await extractWithGemini(files.map(load));
-const result = verify(raw);
+const { raw, usage, careful, verified: result } = await readPassport(files.map(load));
 const ms = Date.now() - t;
 if (process.env.SUMMARY) {
   // No personal data: field statuses, reasons and value lengths only.
@@ -26,7 +24,7 @@ if (process.env.SUMMARY) {
     const val = (result.profile as Record<string, unknown>)[k];
     return [k, `${v.status.padEnd(8)} ${val == null ? '(empty)' : '(' + String(val).length + ' chars)'}  ${v.reason}`];
   }));
-  console.log(JSON.stringify({ ms, usage, pages: raw.images, mrz: result.mrz, warnings: result.warnings, qualityIssues: raw.quality_issues, fields }, null, 2));
+  console.log(JSON.stringify({ ms, careful, usage, pages: raw.images, mrz: result.mrz, warnings: result.warnings, qualityIssues: raw.quality_issues, fields }, null, 2));
 } else {
-  console.log(JSON.stringify({ ms, usage, pages: raw.images, ...result }, null, 2));
+  console.log(JSON.stringify({ ms, careful, usage, pages: raw.images, ...result }, null, 2));
 }

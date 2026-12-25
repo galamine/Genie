@@ -1,11 +1,12 @@
 /**
- * Client-side compression so uploads stay well under Vercel's 4.5 MB body limit.
- * JPG / PNG / WebP only (no PDF, no HEIC). Output: JPEG, longest side ≤ 2000 px, quality 0.85.
+ * Client-side compression: operators may be on slow uplinks, so aim for 400 KB or less per page.
+ * JPG / PNG / WebP only (no PDF, no HEIC). Output: JPEG, longest side ≤ 1600 px.
  */
 import { GenieError } from './errors';
 
 const ACCEPTED = ['image/jpeg', 'image/png', 'image/webp'];
-const MAX_SIDE = 2000;
+const MAX_SIDE = 1600;
+const TARGET_BYTES = 400 * 1024;
 
 export async function compressImage(file: Blob): Promise<string> {
   if (!ACCEPTED.includes(file.type)) {
@@ -19,7 +20,10 @@ export async function compressImage(file: Blob): Promise<string> {
   canvas.getContext('2d')!.drawImage(bitmap, 0, 0, w, h);
   bitmap.close();
   let blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
-  if (blob.size > 1.8 * 1024 * 1024) blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.7 });
+  for (const quality of [0.75, 0.65, 0.55]) {
+    if (blob.size <= TARGET_BYTES) break;
+    blob = await canvas.convertToBlob({ type: 'image/jpeg', quality });
+  }
   return await new Promise<string>((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(r.result as string);

@@ -1,15 +1,11 @@
 import { and, eq, gte, sql } from 'drizzle-orm';
 import { db, schema } from '../lib/db.js';
-import { extractWithGemini } from '../lib/gemini.js';
 import { handle, HttpError, json, preflight, requireUser, safeDetail } from '../lib/http.js';
 import type { ExtractResponse } from '../lib/profile.js';
+import { readPassport, type PassportReading } from '../lib/read.js';
 import { classifyReadError, pageProblem } from '../lib/reading-errors.js';
-import { verify } from '../lib/verify.js';
 
 const ALLOWED = new Set(['image/jpeg', 'image/png', 'image/webp']);
-/** All attempts together must finish inside maxDuration (60 s, vercel.json). A normal read takes 10-30 s. */
-const READ_BUDGET_MS = 52_000;
-const MIN_RETRY_MS = 25_000;
 const MAX_BYTES = 2 * 1024 * 1024; // per page, after client-side compression
 
 export const OPTIONS = preflight;
@@ -49,15 +45,11 @@ export const POST = handle(async (req, ref) => {
       ok: false, durationMs: Date.now() - started, ...row,
     }).catch((e) => console.error(`[${ref}] usage log failed ${safeDetail(e)}`));
 
-  let result: Awaited<ReturnType<typeof extractWithGemini>>;
-  for (let attempt = 1; ; attempt++) {
-    const left = () => READ_BUDGET_MS - (Date.now() - started);
-    try { result = await extractWithGemini(images, left()); break; } catch (e) {
-      const { code, detail, retry } = classifyReadError(e);
-      if (retry && attempt < 2 && left() > MIN_RETRY_MS) { await new Promise((r) => setTimeout(r, 1000)); continue; }
-      await log({ ok: false, error: `[${ref}] ${code}: ${detail}` });
-      throw new HttpError(502, code);
-    }
+  let result: PassportReading;
+  try { result = await readPassport(images); } catch (e) {
+    const { code, detail } = classifyReadError(e);
+    await log({ ok: false, error: `[${ref}] ${code}: ${detail}` });
+    throw new HttpError(502, code);
   }
 
   const { images: pages, data_page: data } = result.raw;
@@ -67,7 +59,7 @@ export const POST = handle(async (req, ref) => {
     throw new HttpError(422, problem);
   }
 
-  const v = verify(result.raw);
+  const v = result.verified;
   const counts = { verified: 0, review: 0, flagged: 0 };
   for (const s of Object.values(v.status)) counts[s!.status]++;
   await log({ ok: true, model: result.usage.model, tokensIn: result.usage.tokensIn, tokensOut: result.usage.tokensOut, ...counts });
