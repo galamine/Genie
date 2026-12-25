@@ -2,7 +2,7 @@ import { dateProblem, dmyToIso, FIELD_LABELS, type ProfileKey } from '@genie/pro
 import { sanitize } from '../content/fill-engine';
 import { requiredExtras } from '../portals/oman-evisa';
 import type { FillSource, StepSpec } from '../portals/types';
-import type { Applicant } from './store';
+import type { Applicant, PageFill } from './store';
 
 export type UiStatus = 'verified' | 'review' | 'flagged' | 'ok';
 
@@ -14,6 +14,23 @@ export function effectiveStatus(a: Applicant, key: string): { status: UiStatus; 
   if (!s) return null;
   if (s.status === 'flagged' && a.confirmed.includes(key) && canConfirm(a, key)) return { status: 'ok', reason: 'Confirmed by operator' };
   return s as { status: UiStatus; reason: string };
+}
+
+export const flaggedCount = (a: Applicant) => Object.keys(a.status).filter((k) => effectiveStatus(a, k)?.status === 'flagged').length;
+export const contactReady = (a: Applicant) => requiredExtras.email.test(a.extra.email) && requiredExtras.phone.test(a.extra.phone);
+
+export type View = 0 | 1 | 2; // Passport, Check, Fill
+/** The step to open on: the first one with something left to do. */
+export const startView = (a: Applicant): View => (!a.result ? 0 : flaggedCount(a) > 0 || !contactReady(a) ? 1 : 2);
+
+/** What a page would be filled with now. Compared with a past fill to notice later edits. */
+export const pageValues = (step: StepSpec, source: FillSource) => JSON.stringify(step.fields.map((f) => f.value(source)));
+
+export type PageState = 'todo' | 'filled' | 'problems' | 'changed';
+export function pageState(fill: PageFill | undefined, valuesNow: string): PageState {
+  if (!fill) return 'todo';
+  if (fill.values !== valuesNow) return 'changed';
+  return fill.end === 'done' && fill.items.every((i) => i.outcome === 'filled') ? 'filled' : 'problems';
 }
 
 /** Everything that must be fixed before "Fill" is allowed for this step. */

@@ -6,7 +6,7 @@ import * as api from './api';
 import { errorReport, GenieError, toGenieError } from './errors';
 import { Icon, Spark, SparkGlyph, Wordmark } from './icons';
 import { compressImage } from './image';
-import { applyEdit, blockers, canConfirm, effectiveStatus, surnameChoice, type UiStatus } from './logic';
+import { applyEdit, blockers, canConfirm, contactReady, effectiveStatus, pageState, pageValues, startView, surnameChoice, type PageState, type UiStatus, type View } from './logic';
 import { detect, runFill, scan, type Detection } from './portal-bridge';
 import { Reading, Reveal, type RevealRow } from './Reading';
 import { clearApplicant, EMPTY_APPLICANT, loadAll, saveApplicant, saveAuth, saveSettings, type Applicant, type Auth, type Settings } from './store';
@@ -48,15 +48,19 @@ export function App() {
   const [revealing, setRevealing] = useState(false);
   const [error, setError] = useState<GenieError | null>(null);
   const [det, setDet] = useState<Detection | null>(null);
-  const [results, setResults] = useState<{ step: string; items: FieldResult[]; end?: string } | null>(null);
-  const [filling, setFilling] = useState(false);
+  const [live, setLive] = useState<{ step: string; items: FieldResult[] } | null>(null); // the fill in progress
+  const filling = live !== null;
+  const [view, setView] = useState<View>(0);
+  const mainRef = useRef<HTMLElement>(null);
   const [updateRequired, setUpdateRequired] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [ask, setAsk] = useState<Confirmation | null>(null);
   const stopRef = useRef(false);
+  const fillRef = useRef(0); // same for a fill that ends after logout or a new applicant
   const readRef = useRef(0); // logging out bumps this, so a reply that arrives later is dropped
 
-  useEffect(() => { loadAll().then((s) => { setAuth(s.auth); setSettings(s.settings); setA(s.applicant); setReady(true); }); }, []);
+  useEffect(() => { loadAll().then((s) => { setAuth(s.auth); setSettings(s.settings); setA(s.applicant); setView(startView(s.applicant)); setReady(true); }); }, []);
+  useEffect(() => { mainRef.current?.scrollTo(0, 0); }, [view]);
   useEffect(() => {
     const onReject = () => setError(new GenieError('UNEXPECTED'));
     window.addEventListener('unhandledrejection', onReject);
@@ -82,7 +86,8 @@ export function App() {
   if (!ready || !settings) return null;
   if (!auth) return <Login notice={error} settings={settings} onSettings={(s) => { setSettings(s); saveSettings(s); }} onLogin={(x) => { setError(null); setAuth(x); saveAuth(x); }} />;
 
-  const logout = async () => { readRef.current++; stopRef.current = true; setRevealing(false); await saveAuth(null); await clearApplicant(); setAuth(null); setA(EMPTY_APPLICANT); setResults(null); setBusy(false); };
+  const dropFill = () => { stopRef.current = true; fillRef.current++; setLive(null); };
+  const logout = async () => { readRef.current++; dropFill(); setView(0); setRevealing(false); await saveAuth(null); await clearApplicant(); setAuth(null); setA(EMPTY_APPLICANT); setBusy(false); };
   const hasData = !!(a.profile || a.images.front || a.images.last);
   const askLogout = () => setAsk({
     title: 'Log out of Genie?', confirm: 'Log out', danger: true, run: logout,
@@ -100,8 +105,12 @@ export function App() {
   };
   const newApplicant = () => {
     const name = [a.profile?.givenNames, a.profile?.surname].filter(Boolean).join(' ') || 'this applicant';
-    setAsk({ title: 'Start a new applicant?', confirm: 'Start new', danger: true, body: `This clears the data for ${name}.`, run: () => { stopRef.current = true; update(EMPTY_APPLICANT); setResults(null); setError(null); } });
+    setAsk({ title: 'Start a new applicant?', confirm: 'Start new', danger: true, body: `This clears the data for ${name}.`, run: () => { dropFill(); update(EMPTY_APPLICANT); setView(0); setError(null); } });
   };
+  const reupload = () => setAsk({
+    title: 'Read the passport again?', confirm: 'Start over', danger: true, body: 'The details and your edits will be replaced. The images are kept.',
+    run: () => { dropFill(); update({ ...a, result: null, profile: null, status: {}, confirmed: [], fills: undefined }); setView(0); },
+  });
   const setImage = async (k: 'front' | 'last', file: Blob | undefined) => {
     if (!file) return;
     setError(null);
@@ -119,8 +128,8 @@ export function App() {
     try {
       const r = await api.extract(settings.apiUrl, auth.token, a.images.front, a.images.last, adapter.id);
       if (read !== readRef.current) return;
-      update({ ...a, result: r, profile: r.profile, status: r.status, confirmed: [] });
-      setResults(null); setRevealing(true);
+      update({ ...a, result: r, profile: r.profile, status: r.status, confirmed: [], fills: undefined });
+      setRevealing(true);
     } catch (e) { if (read === readRef.current) handleApiError(e); } finally { if (read === readRef.current) setBusy(false); }
   };
 
@@ -130,12 +139,14 @@ export function App() {
 
   const doFill = async () => {
     if (!det || !step || !source) return;
-    stopRef.current = false; setFilling(true);
-    const items: FieldResult[] = [];
-    setResults({ step: step.key, items: [] });
-    const end = await runFill(det.tabId, step, source, (r) => { items.push(r); setResults({ step: step.key, items: [...items] }); }, () => stopRef.current);
-    setResults({ step: step.key, items, end });
-    setFilling(false);
+    stopRef.current = false;
+    const run = ++fillRef.current, values = pageValues(step, source), items: FieldResult[] = [];
+    setLive({ step: step.key, items: [] });
+    const end = await runFill(det.tabId, step, source, (r) => { items.push(r); if (run === fillRef.current) setLive({ step: step.key, items: [...items] }); }, () => stopRef.current);
+    if (run === fillRef.current) {
+      setA((cur) => { const next = { ...cur, fills: { ...cur.fills, [step.key]: { items, end, values } } }; saveApplicant(next); return next; });
+      setLive(null);
+    }
     api.telemetry(settings.apiUrl, auth.token, { portal: adapter.id, step: step.key, extensionVersion: VERSION, results: items.map((i) => ({ field: i.id, outcome: i.outcome })) });
   };
   const doScan = async () => {
@@ -150,14 +161,13 @@ export function App() {
   const keys = PROFILE_KEYS.filter((k) => !HIDDEN_IN_REVIEW.includes(k) && a.status[k]);
   const flaggedKeys = keys.filter((k) => effectiveStatus(a, k)?.status === 'flagged');
   const otherKeys = keys.filter((k) => !flaggedKeys.includes(k));
-  const contactOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a.extra.email) && /^\d{7,12}$/.test(a.extra.phone);
+  const contactOk = contactReady(a);
   const firstName = auth.user.email.split('@')[0].split(/[._-]/)[0];
 
-  // Stepper: Passport → Check → Fill
-  const stage = !a.result ? 0 : flaggedKeys.length > 0 || !contactOk ? 1 : 2;
+  const pages = adapter.steps.map((s) => ({ spec: s, here: s.key === step?.key, fill: a.fills?.[s.key], state: source ? pageState(a.fills?.[s.key], pageValues(s, source)) : 'todo' as PageState }));
+  const reading = busy || revealing;
   const revealSummary = [[counts.verified, 'verified'], [counts.review, 'to check'], [counts.flagged, counts.flagged === 1 ? 'needs you' : 'need you']]
     .filter(([n]) => n).map(([n, word]) => `${n} ${word}`).join(' · ');
-  const filledStep2 = results?.step === '2' && results.end === 'done';
 
   return (
     <>
@@ -175,13 +185,13 @@ export function App() {
       </header>
       {ask && <ConfirmDialog {...ask} onClose={() => setAsk(null)} />}
 
-      <main class="scroll">
+
+      <main class="scroll" ref={mainRef}>
         {updateRequired && <Banner kind="bad">This Genie version is out of date. Update to v{updateRequired} or newer before filling.</Banner>}
         {error && <ErrorCard error={error} onClose={() => setError(null)} onRetry={!a.result && a.images.front && a.images.last && !busy ? doExtract : undefined} />}
         {showSettings && <SettingsCard settings={settings} onChange={(s) => { setSettings(s); saveSettings(s); }} onScan={det?.onPortal ? doScan : undefined} />}
-
-        {/* Hero: the current applicant */}
-        {busy ? <Reading images={a.images} /> : revealing && a.profile ? <Reveal rows={revealRows(a)} summary={revealSummary} onDone={() => setRevealing(false)} /> : <section class="hero">
+        {busy && <Reading images={a.images} />}
+        {!reading && <section class="hero">
           {a.profile ? (
             <>
               <div class="row">
@@ -193,7 +203,7 @@ export function App() {
               <div class="num">{a.profile.passportNumber ?? '—'} · {a.profile.nationality ?? '—'}</div>
               <div class="btns">
                 <button class="btn btn-sm" onClick={newApplicant}><Icon name="plus" size={14} />New applicant</button>
-                <button class="btn btn-sm" onClick={() => update({ ...a, result: null, profile: null, status: {}, confirmed: [] })}><Icon name="refresh" size={14} />Re-upload</button>
+                <button class="btn btn-sm" onClick={reupload}><Icon name="refresh" size={14} />Re-upload</button>
               </div>
             </>
           ) : (
@@ -204,10 +214,10 @@ export function App() {
             </>
           )}
         </section>}
+        {!reading && <Stepper view={view} onView={setView} locked={!a.result} flagged={counts.flagged} done={[!!a.result, !!a.result && counts.flagged === 0 && contactOk, !!a.result && pages.every((p) => p.state === 'filled')]} />}
+        {revealing && a.profile && <Reveal rows={revealRows(a)} summary={revealSummary} onDone={() => { setRevealing(false); setView(1); }} />}
 
-        <Stepper stage={stage} done={filledStep2} />
-
-        {!a.result && !busy && (
+        {!reading && view === 0 && (!a.result ? (
           <section class="section">
             <div class="section-head"><span class="section-title">Passport pages</span>
               {a.images.front && a.images.last && <button class="link" onClick={() => update({ ...a, images: { front: a.images.last, last: a.images.front } })}><span class="row" style={{ gap: '4px' }}><Icon name="swap" size={13} />Swap</span></button>}
@@ -221,12 +231,18 @@ export function App() {
             </button>
             <p class="tiny" style={{ textAlign: 'center', margin: '8px 0 0' }}>JPG, PNG or WebP · drop, browse or paste</p>
           </section>
-        )}
+        ) : (
+          <section class="section">
+            <div class="section-head"><span class="section-title">Passport pages</span></div>
+            <div class="drops">
+              {([['front', 'Front page'], ['last', 'Last page']] as const).map(([k, label]) => <div class="drop has" style={{ cursor: 'default' }}><img src={a.images[k]!} alt={label} /><span class="tag chip chip-dark"><Icon name="check" size={11} />{label}</span></div>)}
+            </div>
+          </section>
+        ))}
 
-        {!revealing && a.result?.warnings.map((w) => <Banner kind="warn">{w}</Banner>)}
-
-        {a.profile && !revealing && (
+        {!reading && view === 1 && a.profile && (
           <>
+            {a.result?.warnings.map((w) => <Banner kind="warn">{w}</Banner>)}
             {flaggedKeys.length > 0 && (
               <section class="section">
                 <div class="section-head"><span class="section-title">Needs you</span><span class="chip chip-bad">{flaggedKeys.length}</span></div>
@@ -277,20 +293,33 @@ export function App() {
             </section>
           </>
         )}
+
+        {!reading && view === 2 && a.profile && (
+          <section class="section">
+            {pages.map((p) => <PageCard title={p.spec.title} total={p.spec.fields.length} here={p.here} state={p.state} fill={live?.step === p.spec.key ? { items: live.items } : p.fill} running={live?.step === p.spec.key} />)}
+            <p class="tiny" style={{ margin: '10px 6px 0' }}>Upload the passport and complete the other portal pages by hand.</p>
+          </section>
+        )}
       </main>
 
-      {a.profile && !revealing && (
+      {a.profile && !reading && (
         <footer class="dock">
-          {!det?.onPortal ? (
+          {view === 0 && <button class="btn btn-primary btn-block" onClick={() => setView(1)}>Continue to Check</button>}
+          {view === 1 && (
+            <>
+              <button class="btn btn-primary btn-block" disabled={counts.flagged > 0} onClick={() => setView(2)}>{counts.flagged > 0 ? `Fix ${counts.flagged} field${counts.flagged > 1 ? "s" : ""} to continue` : 'Continue to Fill'}</button>
+              {counts.flagged === 0 && !contactOk && <p class="tiny hint">Additional Details also needs a valid email and phone.</p>}
+            </>
+          )}
+          {view === 2 && (!det?.onPortal ? (
             <div class="empty"><span class="ic"><Icon name="globe" /></span><span>Open the <b>Oman eVisa portal</b> in this window. Genie fills the page you're on.</span></div>
           ) : !step ? (
             <div class="empty"><span class="ic"><Icon name="scan" /></span><span>Nothing to fill on this page. Go to <b>Travel Document Details</b> or <b>Additional Details</b>.</span></div>
           ) : (
             <>
-              <div class="where"><span class="chip chip-info"><Icon name="globe" size={12} />On portal</span><b>{step.title}</b></div>
               {det.missing.length > 0 && <Banner kind="warn">Genie may be outdated for this page: {det.missing.length} expected field(s) are missing.</Banner>}
               {det.dialog && <Banner kind="warn">The portal is showing a message (“{det.dialog}”). Close it first.</Banner>}
-              {stepBlockers.length > 0 && <div class="blockers"><b>Fix before filling</b>{stepBlockers.map((b) => <div>· {b}</div>)}</div>}
+              {stepBlockers.length > 0 && <div class="blockers"><b>Fix before filling</b>{stepBlockers.map((b) => <div>· {b}</div>)}<button class="link" onClick={() => setView(1)}>Go to Check</button></div>}
               <div class="row">
                 <button class="btn btn-primary btn-block" disabled={filling || stepBlockers.length > 0 || !!updateRequired || !!det.dialog} onClick={doFill}>
                   <span class="spark"><SparkGlyph /></span>{filling ? 'Filling…' : `Fill ${step.title.toLowerCase()}`}
@@ -299,28 +328,43 @@ export function App() {
               </div>
               <p class="tiny hint">Genie never presses Next. Check the page, then continue yourself.</p>
             </>
-          )}
-          {results && results.items.length > 0 && (!step || results.step === step.key) && <FillResults results={results} running={filling} />}
+          ))}
         </footer>
       )}
     </>
   );
 }
 
-function Stepper({ stage, done }: { stage: number; done: boolean }) {
-  const steps = ['Passport', 'Check', 'Fill'];
+/** The progress line is also the navigation. A red count on Check shows what still needs the operator, from any step. */
+function Stepper({ view, onView, locked, flagged, done }: { view: View; onView: (v: View) => void; locked: boolean; flagged: number; done: boolean[] }) {
   return (
-    <div class="stepper" aria-label="Progress">
-      {steps.map((s, i) => {
-        const state = i < stage || (i === 2 && done) ? 'done' : i === stage ? 'now' : '';
-        return (
-          <div class={`step ${state}`}>
-            {i < steps.length - 1 && <span class="bar" />}
-            <span class="dot">{state === 'done' && <Icon name="check" size={12} stroke-width="3" />}</span>
-            <span class="lbl">{s}</span>
-          </div>
-        );
-      })}
+    <nav class="stepper" aria-label="Steps">
+      {['Passport', 'Check', 'Fill'].map((s, i) => (
+        <button type="button" class={`step ${done[i] ? 'done' : ''} ${view === i ? 'now' : ''}`} disabled={locked && i > 0} aria-current={view === i ? 'step' : undefined} onClick={() => onView(i as View)}>
+          {i > 0 && <span class={`bar ${done[i - 1] ? 'on' : ''}`} />}
+          {i === 1 && flagged > 0 ? <span class="dot bad">{flagged}</span> : <span class="dot">{done[i] ? <Icon name="check" size={12} stroke-width="3" /> : i + 1}</span>}
+          <span class="lbl">{s}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+const PAGE_CHIP: Record<PageState, [string, string]> = {
+  todo: ['', 'Not filled yet'], filled: ['chip-ok', 'Filled'], problems: ['chip-bad', 'Check this'], changed: ['chip-warn', 'Details changed'],
+};
+
+/** One portal page: where the operator is, how far it got, and its results. */
+function PageCard({ title, total, here, state, fill, running }: { title: string; total: number; here: boolean; state: PageState; fill?: { items: FieldResult[]; end?: string }; running: boolean }) {
+  const [cls, word] = running ? ['chip-info', 'Filling…'] : PAGE_CHIP[state];
+  const filled = fill?.items.filter((i) => i.outcome === 'filled').length ?? 0;
+  return (
+    <div class={`page-card ${here ? 'here' : ''}`}>
+      <div class="row"><b class="grow">{title}</b><span class={`chip ${cls}`}>{word}</span></div>
+      {here && <div class="tiny">Open in the portal now</div>}
+      <div class="meter" role="progressbar" aria-label={title} aria-valuemin={0} aria-valuemax={total} aria-valuenow={filled}><span style={{ width: `${(filled / total) * 100}%` }} /></div>
+      {state === 'changed' && !running && <p class="tiny" style={{ margin: '8px 0 0' }}>You edited details after this page was filled. Fill it again.</p>}
+      {fill && fill.items.length > 0 ? <FillResults results={fill} running={running} /> : <div class="tiny" style={{ marginTop: '8px' }}>{total} fields</div>}
     </div>
   );
 }
