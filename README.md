@@ -70,9 +70,9 @@ Make someone a Genie admin (their password stays the same). This can only be don
 node --env-file=apps/api/.env --import tsx apps/api/scripts/user-role.ts --email admin@example.com --role genie_admin
 ```
 
-Everyone can change their own password: in the portal's menu, or in the extension under **Settings**. That signs out all their other devices.
+Everyone can change their own password: in the portal's menu, or in the extension under **Settings** (the sliders icon). That signs out all their other devices.
 
-To add a customer: portal → **New invite code** → send the code. In the extension they choose **Have an invite code? Sign up**. For a new company, the first person fills in the company profile and becomes its admin; everyone after that joins as an operator. Codes last 7 days and are shown once.
+To add a customer: portal → **New invite code** → send the code. In the extension they choose **Have an invite code? Sign up**. For a new company, the first person gives the company name and becomes its admin; everyone after that joins as an operator. After signing in, the admin is asked to complete the company profile. They can press **Later**, and change it any time under **Settings**. Codes last 7 days and are shown once.
 
 Optional: try extraction on your own scans without the extension. Put the images in `samples/` (git-ignored) and run:
 
@@ -90,7 +90,7 @@ $env:GENIE_API_URL = "https://genie-api.vercel.app"; npm run build
 
 Then in Chrome: `chrome://extensions` → turn on **Developer mode** → **Load unpacked** → choose `apps/extension/dist`. Pin Genie and click its icon to open the side panel.
 
-The server URL can also be changed in the panel (login screen → *Server*, or *settings*).
+The server URL can also be changed in the panel (login screen → *Server*, or **Settings**).
 
 ## Using it
 
@@ -113,7 +113,7 @@ Genie also runs on `file:///` pages. In `chrome://extensions` → Genie → **De
 |---|---|
 | `npm test` | MRZ / verification rules (Vitest), and the fill engine filling the anonymised step 1 and 2 pages in headless Chromium |
 | `npm run build -w @genie/portal`, then `npx tsx apps/api/test/portal-smoke.ts samples` | Drives the built admin portal in Chromium with an in-memory database |
-| `npm run smoke` | Loads the built extension in Chromium and drives the panel with a mocked API: login, upload, extract, review, edits, reload, new applicant |
+| `npm run smoke` | Loads the built extension in Chromium and drives the panel with a mocked API: signup, company form, settings, login, upload, extract, review, edits, reload, new applicant |
 | `npm run fixtures -w @genie/extension -- <step1.html> <step2.html>` | Rebuilds the fixtures from saved portal pages. It removes all values and **refuses to write** if any original value is still present |
 
 ## Privacy

@@ -13,7 +13,7 @@ const isDuplicate = (e: unknown) => [e, (e as { cause?: unknown })?.cause].some(
 
 /**
  * { code } alone checks an invite: returns the company it belongs to, or null for a new one.
- * With the person's details it creates the account and signs them in. New companies must send their profile.
+ * With the person's details it creates the account and signs them in. A new company must at least send its name.
  */
 export const POST = handle(async (req) => {
   const body = await req.json().catch(() => null);

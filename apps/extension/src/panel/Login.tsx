@@ -2,7 +2,6 @@
 import { PASSWORD_MIN } from '@genie/profile';
 import { useState } from 'preact/hooks';
 import * as api from './api';
-import { checkCompany, CompanyFields, EMPTY_COMPANY } from './Company';
 import { toGenieError, type GenieError } from './errors';
 import { SparkGlyph, Wordmark } from './icons';
 import type { Auth, Settings } from './store';
@@ -51,14 +50,14 @@ function Signup({ apiUrl, onLogin, onBack }: { apiUrl: string; onLogin: (a: Auth
   const [code, setCode] = useState('');
   const [joining, setJoining] = useState<{ company: string | null } | null>(null);
   const [me, setMe] = useState({ name: '', email: '', password: '' });
-  const [company, setCompany] = useState(EMPTY_COMPANY);
+  const [company, setCompany] = useState('');
   const [err, setErr] = useState<GenieError | null>(null);
   const [busy, setBusy] = useState(false);
   const submit = async (e: Event) => {
     e.preventDefault(); setBusy(true); setErr(null);
     try {
       if (!joining) setJoining(await api.checkInvite(apiUrl, code));
-      else onLogin(await api.signup(apiUrl, { code, ...me, company: joining.company ? undefined : checkCompany(company) }));
+      else onLogin(await api.signup(apiUrl, { code, ...me, company: joining.company ? undefined : { name: company } }));
     } catch (x) {
       const error = toGenieError(x);
       if (error.code === 'INVITE_INVALID') setJoining(null);
@@ -72,8 +71,8 @@ function Signup({ apiUrl, onLogin, onBack }: { apiUrl: string; onLogin: (a: Auth
     <form class="login" onSubmit={submit}>
       <Brand />
       <div>
-        <h1>{!joining ? 'Sign up' : joining.company ? `Join ${joining.company}` : 'Set up your company'}</h1>
-        <p class="muted" style={{ margin: 0 }}>{!joining ? 'Enter the invite code Galamane or your company gave you.' : joining.company ? 'Create your own login.' : 'You are the first person here, so you will be the company admin.'}</p>
+        <h1>{!joining ? 'Sign up' : joining.company ? `Join ${joining.company}` : 'Create your account'}</h1>
+        <p class="muted" style={{ margin: 0 }}>{!joining ? 'Enter the invite code Galamane or your company gave you.' : joining.company ? 'Create your own login.' : 'You are the first person from your company, so you will be its admin.'}</p>
       </div>
       {!joining ? (
         <div class="field" style={{ marginTop: '14px' }}><label for="su-code">Invite code</label>
@@ -81,11 +80,12 @@ function Signup({ apiUrl, onLogin, onBack }: { apiUrl: string; onLogin: (a: Auth
         </div>
       ) : (
         <>
-          <h2>Your login</h2>
+          {!joining.company && <div class="field" style={{ marginTop: '14px' }}><label for="su-company">Company name</label>
+            <input id="su-company" value={company} required pattern=".*\S.*" maxLength={120} autoComplete="organization" onInput={(e) => setCompany(e.currentTarget.value)} />
+          </div>}
           {mine('name', 'Your name', { autoComplete: 'name', maxLength: 120 })}
           {mine('email', 'Email', { type: 'email', autoComplete: 'username' })}
           {mine('password', `Password (at least ${PASSWORD_MIN} characters)`, { type: 'password', autoComplete: 'new-password', minLength: PASSWORD_MIN, maxLength: 72 })}
-          {!joining.company && <><h2>Company profile</h2><CompanyFields value={company} onChange={setCompany} /></>}
         </>
       )}
       {err && <ErrorCard error={err} />}

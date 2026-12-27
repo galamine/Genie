@@ -1,7 +1,7 @@
 import { createHash, randomInt } from 'node:crypto';
 import { and, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import { db, schema } from './db.js';
-import type { Company } from './profile.js';
+import type { NewCompany } from './profile.js';
 
 export const INVITE_DAYS = 7;
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
@@ -29,7 +29,7 @@ export async function findInvite(code: string) {
  * happens or nothing does. If two people use a new-company code at once, the row lock makes the second join the first's company.
  * Returns null if the code stopped being valid. Throws Postgres error 23505 if the email is taken.
  */
-export async function redeemInvite(code: string, u: { name: string; email: string; passwordHash: string }, c?: Company): Promise<{ id: string } | null> {
+export async function redeemInvite(code: string, u: { name: string; email: string; passwordHash: string }, c?: NewCompany): Promise<{ id: string } | null> {
   const freshId = c ? sql`gen_random_uuid()` : sql`null::uuid`;
   const defaults = c?.defaults ? JSON.stringify(c.defaults) : null;
   const res = await db().execute(sql`

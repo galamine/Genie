@@ -11,7 +11,7 @@ declare const __GENIE_API_URL__: string;
 
 export interface Auth { token: string; user: { name?: string | null; email: string; role: string; org: string | null } }
 /** The signed-in person's company, kept so its trip settings also work offline. */
-export interface CompanyInfo { company: CompanyDraft | null; complete: boolean; canEdit: boolean }
+export interface CompanyInfo { company: CompanyDraft | null; complete: boolean; canEdit: boolean; limitReached?: boolean }
 export interface Settings {
   apiUrl: string;
   defaults: { applying: string; lastDest: string; residence: string };

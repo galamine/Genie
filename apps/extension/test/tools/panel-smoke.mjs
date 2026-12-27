@@ -14,7 +14,7 @@ const v = (r) => ({ status: 'verified', reason: r });
 const status = { surname: { status: 'flagged', reason: 'No surname printed: choose how to fill Family Name' }, givenNames: v('Matches MRZ'), sex: v('Matches MRZ'), dateOfBirth: v('MRZ check digit OK'), placeOfBirth: { status: 'review', reason: 'Page only' }, countryOfBirth: { status: 'review', reason: 'Guessed from place of birth' }, nationality: v('Matches MRZ'), passportNumber: v('MRZ check digit OK'), passportType: v('Matches MRZ'), issuingCountry: v('Matches MRZ'), dateOfIssue: { status: 'review', reason: 'Page only' }, dateOfExpiry: v('MRZ check digit OK'), placeOfIssue: { status: 'review', reason: 'Page only' }, motherName: { status: 'review', reason: 'Last page' }, fatherName: { status: 'review', reason: 'Last page' }, maritalStatus: { status: 'review', reason: 'No spouse printed' } };
 let extractCalls = 0;
 const signups = [];
-let orgInfo = { company: { name: 'Test Org', country: null, contactName: null, phone: null, email: null, licenceNo: null, defaults: null }, complete: false, canEdit: true };
+let orgInfo = { company: { name: 'New Travel', country: null, contactName: null, phone: null, email: null, licenceNo: null, defaults: null }, complete: false, canEdit: true };
 let holdExtract = null; // a promise keeps the next successful extract waiting, so the scan can be checked
 let failWith = null; // { status, body } or { status, html } makes the next extract fail
 await ctx.route('**/api/**', async (route) => {
@@ -57,24 +57,38 @@ signup.join = await page.innerText('h1:has-text("Join")');
 signup.joinAsksCompany = await page.locator('#co-name').count();
 await page.click('text=Back to sign in'); await page.click('text=Have an invite code?');
 await page.fill('#su-code', 'new1'); await page.click('button:has-text("Continue")');
-await page.waitForSelector('text=Set up your company');
+await page.waitForSelector('text=Create your account');
+signup.fieldsAsked = await page.locator('form.login input').count();
 await page.screenshot({ path: `${shots}/panel-signup.png`, fullPage: true });
-await page.fill('#su-name', 'Asha Test'); await page.fill('#su-email', 'asha@example.com'); await page.fill('#su-password', 'long enough password');
-await page.fill('#co-name', 'New Travel'); await page.selectOption('#co-country', 'OMN'); await page.fill('#co-contactName', 'Asha'); await page.fill('#co-phone', '12'); await page.fill('#co-email', 'office@example.com');
+await page.fill('#su-company', 'New Travel'); await page.fill('#su-name', 'Asha Test'); await page.fill('#su-email', 'asha@example.com'); await page.fill('#su-password', 'long enough password');
 await page.click('button:has-text("Create account")');
+// The first screen is the company form, with what is already known filled in.
+await page.waitForSelector('text=Complete your company profile');
+signup.sent = signups.at(-1);
+signup.prefilled = [await page.inputValue('#co-name'), await page.inputValue('#co-contactName'), await page.inputValue('#co-email')];
+await page.screenshot({ path: `${shots}/panel-setup.png`, fullPage: true });
+// "Later" opens passport reading with a reminder, and the reminder opens the form again.
+await page.click('button:has-text("Later")');
+await page.waitForSelector('text=Add a passport');
+await page.screenshot({ path: `${shots}/panel-setup-later.png` });
+await page.click('text=Complete it');
+await page.fill('#co-phone', '12'); await page.selectOption('#co-country', 'IND');
+await page.click('button:has-text("Save and continue")');
 await page.waitForSelector('text=The company profile is not complete');
 await page.fill('#co-phone', '+968 9000 0000');
-await page.click('button:has-text("Create account")');
-await page.waitForSelector('text=Hi Asha');
-signup.sent = signups.at(-1);
-// An older company is asked to complete its profile, in Settings.
-await page.click('text=Complete it');
-await page.fill('#co-phone', '+968 9111 1111'); await page.selectOption('#co-country', 'IND'); await page.fill('#co-contactName', 'Boss'); await page.fill('#co-email', 'boss@example.com');
+await page.click('button:has-text("Save and continue")');
+await page.waitForSelector('text=Add a passport');
+signup.bannerGone = (await page.locator('text=Complete it').count()) === 0;
+// Settings is its own page. The company is edited there.
+await page.click('button[aria-label="Settings"]');
+await page.waitForSelector('h1:has-text("Settings")');
+signup.settingsAlone = !(await page.locator('text=Add a passport').isVisible()) && !(await page.locator('button[aria-label="Log out"]').isVisible());
+await page.fill('#co-name', 'New Travel LLC'); await page.fill('#co-phone', '+968 9111 1111');
 await page.click('.trip summary'); await page.selectOption('#co-residence', 'PAK'); await page.selectOption('#co-code', '+92');
 await page.click('button:has-text("Save company")');
 await page.waitForSelector('button:has-text("Saved")');
-await page.screenshot({ path: `${shots}/panel-company.png`, fullPage: true });
-signup.saved = orgInfo.company.defaults;
+await page.screenshot({ path: `${shots}/panel-settings.png`, fullPage: true });
+signup.saved = orgInfo.company;
 orgInfo = { ...orgInfo, company: { ...orgInfo.company, defaults: { ...orgInfo.company.defaults, phoneCode: '+968' } } };
 await page.click('summary:has-text("Change password")');
 await page.fill('#pw-current', 'nope'); await page.fill('#pw-next', 'my asha password'); await page.fill('#pw-again', 'different');
@@ -87,15 +101,30 @@ await page.screenshot({ path: `${shots}/panel-password.png` });
 await page.fill('#pw-current', 'long enough password');
 await page.click('button:has-text("Change password")'); await page.waitForSelector('text=Password changed');
 signup.newTokenKept = (await page.evaluate(() => chrome.storage.local.get('auth'))).auth.token;
-await page.click('button[aria-label="Settings"]');
-signup.bannerGone = (await page.locator('text=Complete it').count()) === 0;
+await page.click('button[aria-label="Back"]');
 await page.click('button[aria-label="Log out"]'); await page.click('dialog.modal button:has-text("Log out")');
 await page.waitForSelector('text=Welcome back');
 signup.companyForgotten = !(await page.evaluate(() => chrome.storage.local.get('company'))).company;
+// An operator is never asked, even when the company is not complete.
+const finished = orgInfo; orgInfo = { ...finished, complete: false, canEdit: false };
 await page.fill('input[type=email]', 'operator@example.com');
 await page.fill('input[type=password]', 'x');
 await page.click('button:has-text("Sign in")');
 await page.waitForSelector('text=Passport pages');
+signup.operatorNotAsked = (await page.locator('text=/Complete (it|your company)/').count()) === 0;
+await page.click('button[aria-label="Settings"]');
+signup.operatorReadsOnly = (await page.locator('text=New Travel LLC').isVisible()) && (await page.locator('#co-name').count()) === 0;
+await page.click('button[aria-label="Back"]');
+orgInfo = finished;
+// Monthly limit reached: the upload section is covered as soon as the panel opens, and opens up once the limit is raised.
+orgInfo = { ...finished, limitReached: true };
+await Promise.all([page.waitForNavigation(), page.click('button[aria-label="Refresh"]')]);
+await page.waitForSelector('.limit-cover');
+signup.limitBlocksUpload = await page.locator('.limit-under').evaluate((e) => e.inert);
+await page.click('.limit-cover button'); await page.waitForSelector('text=Still at the limit');
+await page.screenshot({ path: `${shots}/panel-limit.png` });
+orgInfo = finished;
+await page.click('.limit-cover button'); await page.waitForSelector('.limit-cover', { state: 'detached' });
 // 1x1 PNG
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const inputs = await page.$$('input[type=file]');
@@ -133,6 +162,15 @@ failWith = { status: 504, html: '<h1>FUNCTION_INVOCATION_TIMEOUT</h1>' };
 await page.click('button:has-text("Read passport")');
 await page.waitForSelector('text=Reading took too long');
 seen.timeoutHasRetry = await card().locator('button:has-text("Try again")').count();
+// The limit can also run out while someone works: the images stay, and the cover replaces the error card.
+failWith = { status: 402, body: { error: 'x', code: 'LIMIT_REACHED', ref: 'CC12-CD34' } };
+await card().locator('button:has-text("Try again")').click();
+await page.waitForSelector('.limit-cover');
+seen.limitWhileWorking = [await card().count(), await page.locator('.drop.has').count()];
+await page.screenshot({ path: `${shots}/panel-limit-images.png` });
+await page.click('.limit-cover button'); await page.waitForSelector('.limit-cover', { state: 'detached' });
+failWith = { status: 504, html: '' };
+await page.click('button:has-text("Read passport")'); await page.waitForSelector('text=Reading took too long');
 failWith = { status: 401, body: { error: 'x', code: 'SESSION_EXPIRED', ref: 'EE12-CD34' } };
 await card().locator('button:has-text("Try again")').click();
 await page.waitForSelector('form.login .error-card');
@@ -200,12 +238,30 @@ await page.fill('input[placeholder="name@example.com"]', 'rahul.test@example.com
 await page.fill('input[placeholder="9876543210"]', '98765 43210'); await page.locator('input[placeholder="9876543210"]').blur();
 const stored = await page.evaluate(() => chrome.storage.session.get('applicant'));
 seen.continueOpen = await page.locator('.dock .btn-primary').isEnabled();
+// Settings opened and closed mid-applicant: same step, same scroll, same details.
+const spot = () => page.evaluate(() => { const m = document.querySelector('main:not([hidden])'); return [Math.round(m.scrollTop), m.querySelector('#phone')?.value]; });
+await page.evaluate(() => document.querySelector('main').scrollTo(0, 300));
+const before = await spot();
+await page.click('button[aria-label="Settings"]'); await page.waitForSelector('h1:has-text("Settings")');
+seen.dockHiddenInSettings = (await page.locator('.dock').count()) === 0;
+await page.click('button[aria-label="Back"]'); await page.waitForSelector('text=Passport details');
+seen.settingsKeepsApplicant = [before, await spot()];
 await page.fill('#phone', '9123456780'); // typed but not blurred: Refresh must still keep it
 await Promise.all([page.waitForNavigation(), page.click('button[aria-label="Refresh"]')]);
 await page.waitForSelector('.page-card'); // nothing left to check, so it opens on Fill
 await page.click('.step:has-text("Check")');
 await page.waitForSelector('text=Passport details');
 seen.refreshKeepsTyping = await page.locator('#phone').inputValue();
+await page.waitForSelector('text=Passport details');
+// A company that is not complete: an applicant in progress is not covered, only reminded.
+orgInfo = { ...finished, complete: false, canEdit: true };
+await Promise.all([page.waitForNavigation(), page.click('button[aria-label="Refresh"]')]);
+await page.waitForSelector('text=Complete it');
+seen.setupWaitsForApplicant = (await page.locator('text=Complete your company profile').count()) === 0 && (await page.locator('.hero').innerText()).includes('RAHUL');
+orgInfo = finished;
+await Promise.all([page.waitForNavigation(), page.click('button[aria-label="Refresh"]')]);
+await page.waitForSelector('text=Complete it', { state: 'detached' });
+await page.click('.step:has-text("Check")');
 await page.waitForSelector('text=Passport details');
 const afterReload = await page.locator('.hero').innerText();
 await page.screenshot({ path: `${shots}/panel-after-edits.png`, fullPage: true });

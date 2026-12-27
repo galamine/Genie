@@ -15,6 +15,7 @@ const signup = await import('../api/auth/signup.js');
 const login = await import('../api/auth/login.js');
 const password = await import('../api/auth/password.js');
 const company = await import('../api/company.js');
+const extract = await import('../api/extract.js');
 const companies = await import('../api/admin/companies.js');
 const users = await import('../api/admin/users.js');
 const invites = await import('../api/admin/invites.js');
@@ -57,6 +58,19 @@ describe('signup', () => {
     expect(second.body.user).toMatchObject({ role: 'operator', org: 'Blue Travel' });
     expect(await orgsNamed('Hijack')).toHaveLength(0);
     expect((await call(login.POST, { email: 'First@example.com', password: PASSWORD })).status).toBe(200);
+  });
+
+  it('a new company needs only its name; the admin completes the profile after signing in', async () => {
+    const code = await invite();
+    for (const bad of [{ name: ' ' }, { name: 'Short Co', phone: 'none' }]) expect((await call(signup.POST, { code, ...person('short'), company: bad })).body.code).toBe('COMPANY_DETAILS');
+    const first = await call(signup.POST, { code, ...person('short'), company: { name: 'Short Co' } });
+    expect(first).toMatchObject({ status: 201, body: { user: { role: 'org_admin', org: 'Short Co' } } });
+    expect((await call(signup.POST, { code })).body).toEqual({ company: 'Short Co' });
+    const op = (await call(signup.POST, { code, ...person('shortop') })).body.token;
+    expect((await call(company.GET, undefined, op, 'GET')).body).toMatchObject({ complete: false, canEdit: false });
+    expect((await call(company.GET, undefined, first.body.token, 'GET')).body).toMatchObject({ complete: false, canEdit: true, company: { name: 'Short Co', country: null } });
+    expect((await call(company.PUT, { ...profile, name: 'Short Co' }, first.body.token, 'PUT')).body.complete).toBe(true);
+    expect((await call(company.GET, undefined, op, 'GET')).body.complete).toBe(true);
   });
 
   it('people using a new code at the same time end up in one company', async () => {
@@ -247,6 +261,22 @@ describe('dashboard and activity', () => {
     ]);
     const results = [{ field: 'familyName', outcome: 'not_found' as const }, { field: 'givenName', outcome: 'filled' as const }, { field: 'mother', outcome: 'skipped' as const }];
     await testDb.insert(schema.fillEvents).values(Array.from({ length: 5 }, () => ({ userId: adminId, portal: 'oman', step: '1', extensionVersion: '1', results })));
+  });
+
+  it('tells the panel when the monthly limit is reached, counting only successful reads', async () => {
+    const [u] = await testDb.insert(schema.users).values({ email: 'busy@example.com', passwordHash: 'x', orgId }).returning();
+    const token = await signToken(u.id);
+    const see = async (monthlyCap: number | null) => {
+      await testDb.update(schema.orgs).set({ monthlyCap }).where(eq(schema.orgs.id, orgId));
+      return (await call(company.GET, undefined, token, 'GET')).body;
+    };
+    expect((await see(4)).limitReached).toBe(false); // 3 good reads and 3 failed ones
+    expect((await see(null)).limitReached).toBe(false);
+    const full = await see(1);
+    expect(full.limitReached).toBe(true);
+    expect(full.company).not.toHaveProperty('monthlyCap');
+    const refused = await call(extract.POST, {}, token);
+    expect(refused).toMatchObject({ status: 402, body: { code: 'LIMIT_REACHED' } });
   });
 
   it('compares periods and fills in empty days', async () => {

@@ -17,7 +17,10 @@ export const CompanySchema = z.object({
   defaults: TripDefaultsSchema.nullable(),
 });
 export type Company = z.infer<typeof CompanySchema>;
-/** As stored: a company created before profiles existed has only a name. */
+/** What signup needs for a new company: its name. The rest is filled in after signing in. */
+export const NewCompanySchema = CompanySchema.pick({ name: true }).strict();
+export type NewCompany = z.infer<typeof NewCompanySchema> & Partial<Company>;
+/** As stored: until its admin completes the profile, a company has only a name. */
 export type CompanyDraft = { [K in keyof Company]: K extends 'name' ? string : Company[K] | null };
 export const companyComplete = (c: CompanyDraft) => CompanySchema.safeParse(c).success;
 
@@ -32,5 +35,5 @@ export const SignupSchema = z.object({
   name: text(120),
   email: z.email().max(200).transform((s) => s.toLowerCase()),
   password: z.string().min(1).max(200), // checked with goodPassword
-  company: CompanySchema.optional(),
+  company: z.union([CompanySchema, NewCompanySchema]).optional(), // older extensions send the whole profile
 });

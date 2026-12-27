@@ -23,9 +23,9 @@ export const login = (apiUrl: string, email: string, password: string) =>
 const sendJson = (method: string, body: unknown, token?: string) => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), token });
 /** The company an invite code belongs to, or null when it is for a new company. */
 export const checkInvite = (apiUrl: string, code: string) => call<{ company: string | null }>(apiUrl, '/api/auth/signup', sendJson('POST', { code }));
-export const signup = (apiUrl: string, body: { code: string; name: string; email: string; password: string; company?: Company }) => call<Auth>(apiUrl, '/api/auth/signup', sendJson('POST', body));
+export const signup = (apiUrl: string, body: { code: string; name: string; email: string; password: string; company?: { name: string } }) => call<Auth>(apiUrl, '/api/auth/signup', sendJson('POST', body));
 export const changePassword = (apiUrl: string, token: string, current: string, next: string) => call<{ token: string }>(apiUrl, '/api/auth/password', sendJson('POST', { current, next }, token));
-export const company = (apiUrl: string, token: string) => call<CompanyInfo>(apiUrl, '/api/company', { token });
+export const company = (apiUrl: string, token: string) => call<CompanyInfo>(apiUrl, '/api/company', { token }).then((info) => ({ limitReached: false, ...info }));
 export const saveCompany = (apiUrl: string, token: string, body: Company) => call<CompanyInfo>(apiUrl, '/api/company', sendJson('PUT', body, token));
 
 export async function extract(apiUrl: string, token: string, front: string, last: string, portal: string) {

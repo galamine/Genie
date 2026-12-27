@@ -99,7 +99,7 @@ Concept **C: scan, then reveal**. A gold beam sweeps the operator's own photos w
 |---|---|
 | Old extension version in the field | `/api/health` returns `minExtensionVersion`. Builds below it show "update required" (a kill switch for a broken adapter). |
 | Fixing adapters remotely | Non-personal **fill telemetry** in the usage log: step, field id, result (`filled`, `not_found`, `rejected`, `no_option`). Never values. |
-| Cost runaway | Optional monthly extraction cap per org (`orgs.monthly_cap`). Null means unlimited. |
+| Cost runaway | Optional monthly extraction cap per org (`orgs.monthly_cap`). Null means unlimited. When it is reached, the panel covers the upload section as soon as it opens (`limitReached` from `/api/company`); an applicant already read can still be filled. |
 
 ## Portal facts (from the client's saved HTML)
 - Java/JSP with jQuery and DWR, **not ASP.NET**. Changing a field doesn't reload the page. jQuery `change` handlers react to native events.
@@ -134,13 +134,20 @@ Concept **C: scan, then reveal**. A gold beam sweeps the operator's own photos w
 
 ## Signup, companies and admin portal (agreed 2026-12-25)
 - **Signup needs an invite code.** Open signup was rejected: every read is billed to Galamane's Gemini key.
-- The first person to use a new-company code fills in the company profile and becomes company admin (`org_admin`). Everyone else joins as `operator`. Creating the user, the company and using the code is one SQL statement.
+- The first person to use a new-company code gives the company name and becomes company admin (`org_admin`). They complete the profile after signing in (see "Company onboarding" below). Everyone else joins as `operator`. Creating the user, the company and using the code is one SQL statement.
 - Codes: 12 random characters, stored as a hash, shown once, 7 days, limited uses, can be cancelled.
 - Company profile: name, country, contact person, phone, email; optional licence or CR number and trip settings for the team. Trip settings changed in a browser win over the company's.
 - Admin portal for `genie_admin` only, served at the API's home page. That role can only be given with database access.
 - Turning a company or person off takes effect on their next request.
 - Changing a password (or resetting it with `user-add.ts`) signs out every other device, through a session number in the token.
 - Emails are not verified until forgot-password brings an email service.
+
+## Company onboarding (agreed 2026-12-27)
+- Signup is short: code, company name (new companies only), name, email, password. The name stays in signup so teammates see "Join Blue Travel" and the admin portal is readable from the start.
+- After signing in, a company admin with an incomplete profile gets the company form as the first screen, with the contact person and email filled in from their login. **Later** skips it: a missing detail must never stop work. A reminder stays, and the form comes back the next time the panel opens. It never covers an applicant in progress.
+- Operators see nothing about an incomplete profile, because they cannot fix it.
+- Settings is a full page with a Back button. The applicant screen stays loaded underneath, so opening Settings loses nothing.
+- The signup API still accepts the whole profile, for extensions installed before this. Deploy the API **before** giving out the new extension: the old API refuses a signup with only a company name.
 
 ## Admin portal redesign (agreed 2026-12-27)
 - For Galamane staff only. A company admin view was considered and left for later.
