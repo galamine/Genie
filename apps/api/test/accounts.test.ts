@@ -59,6 +59,19 @@ describe('signup', () => {
     expect((await call(login.POST, { email: 'First@example.com', password: PASSWORD })).status).toBe(200);
   });
 
+  it('a new company needs only its name; the admin completes the profile after signing in', async () => {
+    const code = await invite();
+    for (const bad of [{ name: ' ' }, { name: 'Short Co', phone: 'none' }]) expect((await call(signup.POST, { code, ...person('short'), company: bad })).body.code).toBe('COMPANY_DETAILS');
+    const first = await call(signup.POST, { code, ...person('short'), company: { name: 'Short Co' } });
+    expect(first).toMatchObject({ status: 201, body: { user: { role: 'org_admin', org: 'Short Co' } } });
+    expect((await call(signup.POST, { code })).body).toEqual({ company: 'Short Co' });
+    const op = (await call(signup.POST, { code, ...person('shortop') })).body.token;
+    expect((await call(company.GET, undefined, op, 'GET')).body).toMatchObject({ complete: false, canEdit: false });
+    expect((await call(company.GET, undefined, first.body.token, 'GET')).body).toMatchObject({ complete: false, canEdit: true, company: { name: 'Short Co', country: null } });
+    expect((await call(company.PUT, { ...profile, name: 'Short Co' }, first.body.token, 'PUT')).body.complete).toBe(true);
+    expect((await call(company.GET, undefined, op, 'GET')).body.complete).toBe(true);
+  });
+
   it('people using a new code at the same time end up in one company', async () => {
     const code = await invite();
     const all = await Promise.all(['p1', 'p2', 'p3'].map((n) => call(signup.POST, { code, ...person(n), company: { ...profile, name: 'Race Co' } })));

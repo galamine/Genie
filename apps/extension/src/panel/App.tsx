@@ -1,9 +1,10 @@
 import { ERRORS, FIELD_LABELS, isoToDmy, PROFILE_KEYS, type ProfileKey } from '@genie/profile';
+import type { ComponentChildren } from 'preact';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { omanEvisa } from '../portals/oman-evisa';
 import type { FieldResult, FillSource } from '../portals/types';
 import * as api from './api';
-import { CompanyCard } from './Company';
+import { CompanyCard, CompanySetup } from './Company';
 import { GenieError, toGenieError } from './errors';
 import { Icon, SparkGlyph, Wordmark } from './icons';
 import { compressImage } from './image';
@@ -56,6 +57,8 @@ export function App() {
   const mainRef = useRef<HTMLElement>(null);
   const [updateRequired, setUpdateRequired] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [setup, setSetup] = useState<'auto' | 'open' | 'later'>('auto'); // the company form: 'auto' shows it unless an applicant is in progress
+  const [orgPending, setOrgPending] = useState(false); // just signed in: wait for the company, so the first screen does not switch
   const [ask, setAsk] = useState<Confirmation | null>(null);
   const stopRef = useRef(false);
   const fillRef = useRef(0); // same for a fill that ends after logout or a new applicant
@@ -79,8 +82,9 @@ export function App() {
   useEffect(() => {
     if (!auth || !settings) return;
     let current = true; // the company is a nicety: if it cannot be loaded, the saved copy stays
-    api.company(settings.apiUrl, auth.token).then((info) => current && keepOrg(info)).catch(() => {});
-    return () => { current = false; };
+    api.company(settings.apiUrl, auth.token).then((info) => current && keepOrg(info)).catch(() => {}).finally(() => current && setOrgPending(false));
+    const slow = setTimeout(() => setOrgPending(false), 4000);
+    return () => { current = false; clearTimeout(slow); };
   }, [auth?.token, settings?.apiUrl]);
 
   useEffect(() => {
@@ -94,11 +98,14 @@ export function App() {
   }, []);
 
   if (!ready || !settings) return null;
-  if (!auth) return <Login notice={error} settings={settings} onSettings={(s) => { setSettings(s); saveSettings(s); }} onLogin={(x) => { setError(null); setAuth(x); saveAuth(x); }} />;
+  if (!auth) return <Login notice={error} settings={settings} onSettings={(s) => { setSettings(s); saveSettings(s); }} onLogin={(x) => { setError(null); setOrg(null); setOrgPending(true); setSetup('auto'); setShowSettings(false); setAuth(x); saveAuth(x); }} />;
 
   const dropFill = () => { stopRef.current = true; fillRef.current++; setLive(null); };
-  const logout = async () => { readRef.current++; dropFill(); setView(0); setRevealing(false); await saveAuth(null); await clearApplicant(); setAuth(null); setOrg(null); setShowSettings(false); setA(EMPTY_APPLICANT); setBusy(false); };
+  const logout = async () => { readRef.current++; dropFill(); setView(0); setRevealing(false); await saveAuth(null); await clearApplicant(); setAuth(null); setOrg(null); setA(EMPTY_APPLICANT); setBusy(false); };
   const hasData = !!(a.profile || a.images.front || a.images.last);
+  const incomplete = !!org?.company && !org.complete && org.canEdit;
+  const showSetup = !showSettings && incomplete && (setup === 'open' || (setup === 'auto' && !hasData));
+  const covered = showSettings || showSetup || orgPending; // the work screen stays mounted underneath, so nothing in it is lost
   const askLogout = () => setAsk({
     title: 'Log out of Genie?', confirm: 'Log out', danger: true, run: logout,
     body: filling ? 'The fill in progress will stop, and this applicant\'s data will be cleared.' : hasData ? 'This applicant\'s images and details will be cleared.' : 'You will need your email and password to sign in again.',
@@ -182,27 +189,32 @@ export function App() {
 
   return (
     <>
-      <header class="top">
+      {showSettings ? (
+        <SettingsPage onBack={() => setShowSettings(false)}>
+          {org?.company && <CompanyCard info={org} apiUrl={settings.apiUrl} token={auth.token} onSaved={keepOrg} />}
+          <PasswordCard apiUrl={settings.apiUrl} token={auth.token} email={auth.user.email} onChanged={(token) => { const next = { ...auth, token }; setAuth(next); saveAuth(next); }} />
+          <SettingsCard settings={settings} onChange={(s) => { setSettings(s); saveSettings(s); }} onScan={det?.onPortal ? doScan : undefined} />
+        </SettingsPage>
+      ) : <header class="top">
         <div>
           <Wordmark height={28} />
           <div class="meta">Hi {firstName} · {adapter.name}</div>
         </div>
         <div class="actions">
-          <button class="icon-btn" aria-label="Refresh" title="Refresh (keeps your data)" onClick={refresh}><Icon name="refresh" /></button>
-          <button class="icon-btn" aria-label="Settings" title="Settings" onClick={() => { setShowSettings(!showSettings); mainRef.current?.scrollTo(0, 0); }}><Icon name="sliders" /></button>
+          {!showSetup && <button class="icon-btn" aria-label="Refresh" title="Refresh (keeps your data)" onClick={refresh}><Icon name="refresh" /></button>}
+          {!showSetup && <button class="icon-btn" aria-label="Settings" title="Settings" onClick={() => setShowSettings(true)}><Icon name="sliders" /></button>}
           <button class="icon-btn" aria-label="Log out" title="Log out" onClick={askLogout}><Icon name="logout" /></button>
         </div>
-      </header>
+      </header>}
       {ask && <ConfirmDialog {...ask} onClose={() => setAsk(null)} />}
 
+      {showSetup && <CompanySetup company={org!.company!} user={auth.user} apiUrl={settings.apiUrl} token={auth.token} onSaved={keepOrg} onLater={() => setSetup('later')} />}
+      {orgPending && !showSettings && <p class="muted" role="status" style={{ textAlign: 'center', marginTop: '40px' }}>Loading…</p>}
 
-      <main class="scroll" ref={mainRef}>
+      <main class="scroll" ref={mainRef} hidden={covered}>
         {updateRequired && <Banner kind="bad">This Genie version is out of date. Update to v{updateRequired} or newer before filling.</Banner>}
         {error && <ErrorCard error={error} onClose={() => setError(null)} onRetry={!a.result && a.images.front && a.images.last && !busy ? doExtract : undefined} />}
-        {org && !org.complete && org.canEdit && !showSettings && !reading && <Banner kind="warn">Your company profile is not complete. <button class="link" onClick={() => setShowSettings(true)}>Complete it</button></Banner>}
-        {showSettings && org?.company && <CompanyCard key={org.company.name} info={org} apiUrl={settings.apiUrl} token={auth.token} onSaved={keepOrg} />}
-        {showSettings && <PasswordCard apiUrl={settings.apiUrl} token={auth.token} email={auth.user.email} onChanged={(token) => { const next = { ...auth, token }; setAuth(next); saveAuth(next); }} />}
-        {showSettings && <SettingsCard settings={settings} onChange={(s) => { setSettings(s); saveSettings(s); }} onScan={det?.onPortal ? doScan : undefined} />}
+        {incomplete && !reading && <Banner kind="warn">Your company profile is not complete. <button class="link" onClick={() => setSetup('open')}>Complete it</button></Banner>}
         {busy && <Reading images={a.images} />}
         {!reading && <section class="hero">
           {a.profile ? (
@@ -317,7 +329,7 @@ export function App() {
         )}
       </main>
 
-      {a.profile && !reading && (
+      {a.profile && !reading && !covered && (
         <footer class="dock">
           {view === 0 && <button class="btn btn-primary btn-block" onClick={() => setView(1)}>Continue to Check</button>}
           {view === 1 && (
@@ -500,10 +512,25 @@ function ConfirmDialog({ title, body, confirm, danger, run, onClose }: Confirmat
   );
 }
 
+/** Settings cover the whole panel. Back returns to the applicant exactly as it was. */
+function SettingsPage({ onBack, children }: { onBack: () => void; children: ComponentChildren }) {
+  const back = useRef<HTMLButtonElement>(null);
+  useEffect(() => back.current?.focus(), []);
+  return (
+    <>
+      <header class="top">
+        <button ref={back} class="icon-btn" aria-label="Back" title="Back" onClick={onBack}><Icon name="back" /></button>
+        <h1>Settings</h1>
+      </header>
+      <main class="scroll">{children}</main>
+    </>
+  );
+}
+
 function SettingsCard({ settings, onChange, onScan }: { settings: Settings; onChange: (s: Settings) => void; onScan?: () => void }) {
   return (
     <section class="card" style={{ marginTop: '8px' }}>
-      <div class="card-head"><Icon name="sliders" />Settings<span class="chip chip-info">v{VERSION}</span></div>
+      <div class="card-head"><Icon name="sliders" />App<span class="chip chip-info">v{VERSION}</span></div>
       <div class="list" style={{ padding: '6px 6px 8px' }}>
         <div class="field"><label for="srv">Server URL</label><input id="srv" value={settings.apiUrl} onChange={(e) => onChange({ ...settings, apiUrl: e.currentTarget.value.trim() })} /></div>
         {onScan && <div style={{ margin: '4px 6px 0' }}><button class="btn btn-soft btn-sm" onClick={onScan}><Icon name="copy" size={13} />Copy page fields for support</button></div>}

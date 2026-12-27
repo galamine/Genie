@@ -27,6 +27,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; }
 body { font: 13px/1.45 var(--font); color: var(--text); background: var(--page); -webkit-font-smoothing: antialiased; }
 #app { height: 100%; display: flex; flex-direction: column; }
@@ -35,6 +36,7 @@ button, input, select { font: inherit; color: inherit; }
 
 /* Layout */
 .top { display: flex; align-items: center; gap: 10px; padding: 14px 16px 8px; }
+.top h1 { margin: 0; font-size: 17px; letter-spacing: -.2px; }
 .top .meta { font-size: 11px; color: var(--text-3); }
 .top .actions { margin-left: auto; display: flex; gap: 6px; }
 .scroll { flex: 1; overflow: auto; padding: 4px 16px 20px; }
@@ -218,10 +220,17 @@ button, input, select { font: inherit; color: inherit; }
 .timeline .det { color: var(--text-2); }
 @keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
+/* Company form after signing in */
+.setup { display: flex; flex-direction: column; }
+.setup h1 { font-size: 20px; letter-spacing: -.4px; margin: 10px 6px 2px; font-weight: 700; }
+.setup > p { margin: 0 6px 6px; }
+.setup .trip { margin: 8px 6px 0; }
+.setup > .btn { width: auto; margin: 0 6px; }
+.setup > .link { padding: 12px; align-self: center; }
+
 /* Login */
 .login { padding: 40px 22px 24px; display: flex; flex-direction: column; gap: 10px; min-height: 100%; }
 #app:has(.login) { height: auto; min-height: 100%; }
-.login h2 { font-size: 14px; margin: 12px 0 0; }
 .code { font-family: var(--mono); letter-spacing: 1px; }
 .trip { margin: 8px 0 0; }
 .trip summary { padding: 8px 6px; font-size: 12px; font-weight: 600; color: var(--text-2); }
