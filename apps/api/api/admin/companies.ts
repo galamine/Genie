@@ -1,5 +1,6 @@
-import { asc, eq, sql } from 'drizzle-orm';
+import { asc, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { changeOrg } from '../../lib/audit.js';
 import { db, schema } from '../../lib/db.js';
 import { handle, HttpError, json, preflight, readBody, requireAdmin } from '../../lib/http.js';
 
@@ -28,7 +29,6 @@ export const PATCH = handle(async (req) => {
   const admin = await requireAdmin(req);
   const { id, ...set } = await readBody(req, Patch);
   if (set.active === false && id === admin.orgId) throw new HttpError(403, 'NOT_ALLOWED'); // would lock the admin out
-  const [row] = await db().update(schema.orgs).set(set).where(eq(schema.orgs.id, id)).returning({ id: schema.orgs.id });
-  if (!row) throw new HttpError(404, 'BAD_REQUEST');
+  if (!(await changeOrg(admin.id, id, set))) throw new HttpError(404, 'BAD_REQUEST');
   return json(req, { ok: true });
 });

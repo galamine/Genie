@@ -69,6 +69,13 @@ export async function readBody<T>(req: Request, shape: z.ZodType<T>, code: Error
   return parsed.data;
 }
 
+/** Parses the query string, or fails with BAD_REQUEST. */
+export function readQuery<T>(req: Request, shape: z.ZodType<T>): T {
+  const parsed = shape.safeParse(Object.fromEntries(new URL(req.url).searchParams));
+  if (!parsed.success) throw new HttpError(400, 'BAD_REQUEST');
+  return parsed.data;
+}
+
 /** Login rate limit: max 5 failed attempts per email per 15 minutes. */
 export async function tooManyFailures(email: string): Promise<boolean> {
   const since = new Date(Date.now() - 15 * 60 * 1000);

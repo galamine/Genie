@@ -14,7 +14,7 @@ The full plan and decisions are in [docs/PLAN.md](docs/PLAN.md).
 
 ```
 apps/api/            Vercel Functions: api/auth/login, api/extract, api/health, api/telemetry, api/company, api/admin
-apps/api/public/     admin portal (plain HTML, CSS and JavaScript)
+apps/portal/         admin portal (React, Tailwind, shadcn/ui). Builds into apps/api/public, which is git-ignored
 apps/api/lib/        gemini.ts (extraction), verify.ts (MRZ + rules), schema.ts (Drizzle), http.ts
 apps/api/scripts/    user-add.ts (create users), extract-sample.ts (try Gemini on local scans)
 apps/extension/src/  panel/ (Preact UI), content/ (fill engine), portals/oman-evisa.ts (field map)
@@ -45,11 +45,24 @@ npm run typecheck
    ```powershell
    node --env-file=apps/api/.env --import tsx apps/api/scripts/user-add.ts --email operator@example.com --org "Galamane" --role org_admin
    ```
-5. Deploy (create the tables first, step 3, whenever the schema changes): import the repo in Vercel with **Root Directory = `apps/api`**, and set the same environment variables there. Note the deployment URL, e.g. `https://genie-api.vercel.app`.
+5. Deploy (create the tables first, step 3, whenever the schema changes): import the repo in Vercel with **Root Directory = `apps/api`**, and set the same environment variables there. Note the deployment URL, e.g. `https://genie-api.vercel.app`. `vercel.json` builds the portal as part of the deploy.
+
+To work on the portal: run `npm run dev -w @genie/api` and, in a second terminal, `npm run dev -w @genie/portal` (http://localhost:5174). It sends `/api` to `http://localhost:3000`; set `GENIE_API_URL` to use another address.
 
 ### Companies, people and invite codes
 
-The **admin portal** is the home page of the API address. Only a Genie admin can sign in. It lists every company with its team and passport reads, and can create or cancel invite codes, set a monthly limit, change roles, and turn a person or a whole company off. It never shows passport data, because none is stored.
+The **admin portal** is the home page of the API address. Only a Genie admin can sign in. It never shows passport data, because none is stored.
+
+| Page | What it is for |
+|---|---|
+| **Dashboard** | What needs attention, then usage for the last 7, 30 or 90 days against the period before |
+| **Companies** | Every company. Its own page has the profile, monthly limit, usage, people and invite codes, and turns it off or on |
+| **People** | Change a role, or turn a person off or on |
+| **Invite codes** | Create and cancel codes |
+| **Activity** | Every passport read. Paste an error report to find the read it came from |
+| **Audit log** | Who changed a limit, role, access or invite code, and when |
+
+"Needs attention" lists: a company at 80% of its limit or more; over 20% of reads failed in 24 hours (5 reads or more); a company with no reads for 7 days; and a visa portal field that failed in over 20% of fills in 7 days (5 fills or more). The numbers are at the top of `apps/api/api/admin/stats.ts`.
 
 Make someone a Genie admin (their password stays the same). This can only be done with database access:
 
@@ -57,7 +70,7 @@ Make someone a Genie admin (their password stays the same). This can only be don
 node --env-file=apps/api/.env --import tsx apps/api/scripts/user-role.ts --email admin@example.com --role genie_admin
 ```
 
-Everyone can change their own password: in the portal's top bar, or in the extension under **Settings**. That signs out all their other devices.
+Everyone can change their own password: in the portal's menu, or in the extension under **Settings**. That signs out all their other devices.
 
 To add a customer: portal → **New invite code** → send the code. In the extension they choose **Have an invite code? Sign up**. For a new company, the first person fills in the company profile and becomes its admin; everyone after that joins as an operator. Codes last 7 days and are shown once.
 
@@ -99,7 +112,7 @@ Genie also runs on `file:///` pages. In `chrome://extensions` → Genie → **De
 | Command | What it checks |
 |---|---|
 | `npm test` | MRZ / verification rules (Vitest), and the fill engine filling the anonymised step 1 and 2 pages in headless Chromium |
-| `npx tsx apps/api/test/portal-smoke.ts samples` | Drives the admin portal in Chromium with an in-memory database |
+| `npm run build -w @genie/portal`, then `npx tsx apps/api/test/portal-smoke.ts samples` | Drives the built admin portal in Chromium with an in-memory database |
 | `npm run smoke` | Loads the built extension in Chromium and drives the panel with a mocked API: login, upload, extract, review, edits, reload, new applicant |
 | `npm run fixtures -w @genie/extension -- <step1.html> <step2.html>` | Rebuilds the fixtures from saved portal pages. It removes all values and **refuses to write** if any original value is still present |
 

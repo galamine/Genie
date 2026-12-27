@@ -1,5 +1,6 @@
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { cancelInvite, createInvite } from '../../lib/audit.js';
 import { db, schema } from '../../lib/db.js';
 import { handle, HttpError, json, preflight, readBody, requireAdmin } from '../../lib/http.js';
 import { hashCode, INVITE_DAYS, newCode } from '../../lib/invites.js';
@@ -27,14 +28,14 @@ export const POST = handle(async (req) => {
   }
   const code = newCode();
   const expiresAt = new Date(Date.now() + INVITE_DAYS * 86_400_000);
-  await db().insert(schema.invites).values({ codeHash: hashCode(code), hint: code.slice(-4), orgId, maxUses, expiresAt, createdBy: admin.id });
+  await createInvite(admin.id, { codeHash: hashCode(code), hint: code.slice(-4), orgId, maxUses, expiresAt });
   return json(req, { code, expiresAt }, 201);
 });
 
 /** Cancels a code. People who already signed up with it keep their accounts. */
 export const PATCH = handle(async (req) => {
-  await requireAdmin(req);
+  const admin = await requireAdmin(req);
   const { id } = await readBody(req, Cancel);
-  await db().update(schema.invites).set({ revokedAt: new Date() }).where(and(eq(schema.invites.id, id), isNull(schema.invites.revokedAt)));
+  await cancelInvite(admin.id, id);
   return json(req, { ok: true });
 });
