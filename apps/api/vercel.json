@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "npm ci --prefix ../.. --workspace @genie/api --workspace @genie/portal",
   "buildCommand": "npm run build --prefix ../portal",
   "outputDirectory": "public",
   "functions": {
