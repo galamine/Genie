@@ -139,4 +139,5 @@ Concept **C: scan, then reveal**. A gold beam sweeps the operator's own photos w
 - Company profile: name, country, contact person, phone, email; optional licence or CR number and trip settings for the team. Trip settings changed in a browser win over the company's.
 - Admin portal for `genie_admin` only, served at the API's home page. That role can only be given with database access.
 - Turning a company or person off takes effect on their next request.
+- Changing a password (or resetting it with `user-add.ts`) signs out every other device, through a session number in the token.
 - Emails are not verified until forgot-password brings an email service.

@@ -13,6 +13,7 @@ process.env.JWT_SECRET = 'test-secret-test-secret-test-secret';
 
 const signup = await import('../api/auth/signup.js');
 const login = await import('../api/auth/login.js');
+const password = await import('../api/auth/password.js');
 const company = await import('../api/company.js');
 const companies = await import('../api/admin/companies.js');
 const users = await import('../api/admin/users.js');
@@ -84,7 +85,8 @@ describe('signup', () => {
 
   it('refuses weak passwords, and never lets the caller choose a role', async () => {
     const code = await invite();
-    expect((await call(signup.POST, { code, ...person('weak'), password: 'short', company: profile })).body.code).toBe('SIGNUP_DETAILS');
+    expect((await call(signup.POST, { code, ...person('weak'), password: 'short', company: profile })).body.code).toBe('PASSWORD_WEAK');
+    expect((await call(signup.POST, { code, ...person('galaxytravel'), password: 'galaxytravel1', company: profile })).body.code).toBe('PASSWORD_WEAK');
     const r = await call(signup.POST, { code, ...person('sneaky'), role: 'genie_admin', company: profile });
     expect(r.body.user.role).toBe('org_admin');
   });
@@ -93,6 +95,36 @@ describe('signup', () => {
     const code = await invite();
     expect(JSON.stringify(await testDb.select().from(schema.invites))).not.toContain(code);
     expect(JSON.stringify((await call(invites.GET, undefined, admin, 'GET')).body)).not.toContain('codeHash');
+  });
+});
+
+describe('change password', () => {
+  const NEW = 'another good secret';
+  it('signs out every other device and keeps this one', async () => {
+    const other = (await call(signup.POST, { code: await invite(), ...person('changer'), company: profile })).body.token;
+    const mine = (await call(login.POST, { email: 'changer@example.com', password: PASSWORD })).body.token;
+    const r = await call(password.POST, { current: PASSWORD, next: NEW }, mine);
+    expect(r.status).toBe(200);
+    expect((await call(company.GET, undefined, r.body.token, 'GET')).status).toBe(200);
+    for (const old of [mine, other]) expect((await call(company.GET, undefined, old, 'GET')).body.code).toBe('SESSION_EXPIRED');
+    expect((await call(login.POST, { email: 'changer@example.com', password: PASSWORD })).status).toBe(401);
+    const again = await call(login.POST, { email: 'changer@example.com', password: NEW });
+    expect((await call(company.GET, undefined, again.body.token, 'GET')).status).toBe(200);
+  });
+
+  it('refuses weak or unchanged passwords, needs a session, and locks after 5 wrong guesses', async () => {
+    const token = (await call(signup.POST, { code: await invite(), ...person('guesser'), company: profile })).body.token;
+    expect((await call(password.POST, { current: PASSWORD, next: NEW })).status).toBe(401);
+    for (const next of ['short', 'xx-guesser-xx', PASSWORD]) expect((await call(password.POST, { current: PASSWORD, next }, token)).body.code).toBe('PASSWORD_WEAK');
+    for (let i = 0; i < 5; i++) expect(await call(password.POST, { current: 'wrong', next: NEW }, token)).toMatchObject({ status: 400, body: { code: 'PASSWORD_WRONG' } });
+    expect((await call(password.POST, { current: PASSWORD, next: NEW }, token)).body.code).toBe('LOGIN_LOCKED');
+  });
+
+  it('tokens from before this feature keep working until the password changes', async () => {
+    const { SignJWT } = await import('jose');
+    const [u] = await testDb.select().from(schema.users).where(eq(schema.users.email, 'guesser@example.com'));
+    const old = await new SignJWT({}).setProtectedHeader({ alg: 'HS256' }).setSubject(u.id).setExpirationTime('1h').sign(new TextEncoder().encode(process.env.JWT_SECRET));
+    expect((await call(company.GET, undefined, old, 'GET')).status).toBe(200);
   });
 });
 

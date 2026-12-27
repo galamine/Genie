@@ -24,7 +24,10 @@ export const ERRORS = {
   LIMIT_REACHED: { title: 'Monthly limit reached', help: "Your organisation has used all its passport reads for this month. Contact Galamane to raise the limit.", action: 'support' },
   INVITE_INVALID: { title: 'This invite code does not work', help: 'Check it for typing mistakes. It may also have expired or been used up: ask Galamane for a new one.', action: 'none' },
   EMAIL_TAKEN: { title: 'This email already has an account', help: 'Go back and sign in instead.', action: 'none' },
-  SIGNUP_DETAILS: { title: 'Some details are missing', help: 'Enter your name, a valid email and a password of at least 10 characters.', action: 'none' },
+  SIGNUP_DETAILS: { title: 'Some details are missing', help: 'Enter your name, a valid email and a password.', action: 'none' },
+  PASSWORD_WEAK: { title: 'Choose a stronger password', help: 'Use at least 10 characters. It must be new and must not contain your email name.', action: 'none' },
+  PASSWORD_WRONG: { title: 'The current password is not right', help: 'Check it and try again.', action: 'none' },
+  PASSWORD_MISMATCH: { title: 'The new passwords do not match', help: 'Type the same new password twice.', action: 'none' },
   COMPANY_DETAILS: { title: 'The company profile is not complete', help: 'Fill in the company name, country, contact person, phone and email.', action: 'none' },
   NOT_ALLOWED: { title: 'You do not have access to this', help: 'Ask your company admin or Galamane.', action: 'none' },
   // Reading service

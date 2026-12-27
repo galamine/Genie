@@ -80,6 +80,24 @@ function inviteDialog(orgId = null) {
   h('div', { class: 'acts' }, h('button', { class: 'btn', type: 'button', onclick: () => d.close() }, 'Cancel'), h('button', { class: 'btn primary' }, 'Create code'))));
 }
 
+function passwordDialog() {
+  const input = (autocomplete) => h('input', { type: 'password', autocomplete, required: true, maxLength: 72 });
+  const current = input('current-password'), next = input('new-password'), again = input('new-password');
+  const err = h('div', { class: 'error', role: 'alert', hidden: true });
+  const d = modal(h('form', { onsubmit: async (e) => {
+    e.preventDefault(); err.hidden = true;
+    try {
+      if (next.value !== again.value) throw new Error('The new passwords do not match.');
+      const { token } = await api('/api/auth/password', 'POST', { current: current.value, next: next.value });
+      sessionStorage.setItem(TOKEN, token);
+      d.replaceChildren(h('h2', {}, 'Password changed'), h('p', { class: 'muted' }, 'Every other device is signed out, including the extension.'), h('div', { class: 'acts' }, h('button', { class: 'btn primary', onclick: () => d.close() }, 'Done')));
+    } catch (x) { err.textContent = x.message; err.hidden = false; if (!state.user) d.close(); }
+  } },
+  h('h2', {}, 'Change password'), err,
+  h('label', {}, 'Current password', current), h('label', {}, 'New password (at least 10 characters)', next), h('label', {}, 'New password again', again),
+  h('div', { class: 'acts' }, h('button', { class: 'btn', type: 'button', onclick: () => d.close() }, 'Cancel'), h('button', { class: 'btn primary' }, 'Change password'))));
+}
+
 function companyRow(c) {
   const people = state.users.filter((u) => u.orgId === c.id);
   const mine = people.some((u) => u.role === 'genie_admin');
@@ -165,7 +183,7 @@ function render() {
   const tab = (id, text) => h('button', { class: 'btn tab', 'aria-current': state.tab === id ? 'page' : null, onclick: () => { state.tab = id; state.error = ''; render(); } }, text);
   app.replaceChildren(
     h('header', { class: 'bar' }, h('img', { src: '/genie-lockup.svg', alt: 'genie', height: 32 }), h('nav', { class: 'tabs' }, tab('companies', 'Companies'), tab('invites', 'Invite codes')),
-      h('span', { class: 'who' }, 'Admin'), h('button', { class: 'btn sm', onclick: () => run(async () => {}) }, 'Refresh'), h('button', { class: 'btn sm', onclick: signOut }, 'Log out')),
+      h('span', { class: 'who' }, 'Admin'), h('button', { class: 'btn sm', onclick: passwordDialog }, 'Change password'), h('button', { class: 'btn sm', onclick: () => run(async () => {}) }, 'Refresh'), h('button', { class: 'btn sm', onclick: signOut }, 'Log out')),
     h('main', { class: 'wrap' }, state.error && h('div', { class: 'error', role: 'alert' }, state.error), state.tab === 'companies' ? companiesView() : invitesView()));
 }
 

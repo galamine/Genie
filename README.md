@@ -57,6 +57,8 @@ Make someone a Genie admin (their password stays the same). This can only be don
 node --env-file=apps/api/.env --import tsx apps/api/scripts/user-role.ts --email admin@example.com --role genie_admin
 ```
 
+Everyone can change their own password: in the portal's top bar, or in the extension under **Settings**. That signs out all their other devices.
+
 To add a customer: portal → **New invite code** → send the code. In the extension they choose **Have an invite code? Sign up**. For a new company, the first person fills in the company profile and becomes its admin; everyone after that joins as an operator. Codes last 7 days and are shown once.
 
 Optional: try extraction on your own scans without the extension. Put the images in `samples/` (git-ignored) and run:

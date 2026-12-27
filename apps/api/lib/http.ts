@@ -29,8 +29,8 @@ const secret = () => {
   return new TextEncoder().encode(s);
 };
 
-export async function signToken(userId: string): Promise<string> {
-  return new SignJWT({}).setProtectedHeader({ alg: 'HS256' }).setSubject(userId).setIssuedAt().setExpirationTime(TOKEN_TTL).sign(secret());
+export async function signToken(userId: string, sessionVersion = 0): Promise<string> {
+  return new SignJWT({ v: sessionVersion }).setProtectedHeader({ alg: 'HS256' }).setSubject(userId).setIssuedAt().setExpirationTime(TOKEN_TTL).sign(secret());
 }
 
 export class HttpError extends Error {
@@ -42,15 +42,16 @@ export async function requireUser(req: Request) {
   const auth = req.headers.get('authorization') ?? '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : null;
   if (!token) throw new HttpError(401, 'SESSION_EXPIRED');
-  let sub: string | undefined;
+  let sub: string | undefined, version: unknown;
   try {
-    ({ payload: { sub } } = await jwtVerify(token, secret()));
+    ({ payload: { sub, v: version = 0 } } = await jwtVerify(token, secret()));
   } catch {
     throw new HttpError(401, 'SESSION_EXPIRED');
   }
   const [row] = await db().select({ user: schema.users, orgActive: schema.orgs.active }).from(schema.users)
     .leftJoin(schema.orgs, eq(schema.orgs.id, schema.users.orgId)).where(eq(schema.users.id, sub!)).limit(1);
   if (!row?.user.active || row.orgActive === false) throw new HttpError(401, 'ACCOUNT_DISABLED');
+  if (version !== row.user.sessionVersion) throw new HttpError(401, 'SESSION_EXPIRED'); // password changed since
   return row.user;
 }
 

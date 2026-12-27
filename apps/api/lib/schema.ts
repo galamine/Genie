@@ -26,6 +26,8 @@ export const users = pgTable('users', {
   name: text('name'),
   email: text('email').notNull().unique(),
   passwordHash: text('password_hash').notNull(),
+  /** Part of every token. Raising it signs the person out everywhere. */
+  sessionVersion: integer('session_version').notNull().default(0),
   role: roleEnum('role').notNull().default('operator'),
   active: boolean('active').notNull().default(true),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
