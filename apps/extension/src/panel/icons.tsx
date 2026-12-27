@@ -1,6 +1,5 @@
 // Small outline icon set (24px grid, 1.8 stroke), lucide-style. No icon font: keeps the extension offline-safe.
 import type { SVGAttributes } from 'preact';
-import tileUrl from '../../../../brand/svg/genie-tile.svg';
 import wordmarkUrl from '../../../../brand/svg/genie-wordmark.svg';
 
 const paths: Record<string, string[]> = {
@@ -34,25 +33,14 @@ export function Icon({ name, size = 16, ...rest }: { name: keyof typeof paths; s
   );
 }
 
-// Brand geometry from brand/build.mjs (keep in sync: run `node brand/build.mjs` and copy the sparkle body here).
-const SPARKLE = (
-  <>
-    <path d="M0 -31Q3.6 -3.6 22.5 0Q3.6 3.6 0 31Q-3.6 3.6 -22.5 0Q-3.6 -3.6 0 -31Z" />
-    <circle cx="0" cy="-27.1" r="5.4" /><circle cx="18.6" cy="0" r="5.4" /><circle cx="0" cy="27.1" r="5.4" /><circle cx="-18.6" cy="0" r="5.4" /><circle cx="0" cy="0" r="5" />
-  </>
-);
-
-/** The Genie app tile, straight from the generated brand assets. */
-export const Spark = ({ size = 28 }: { size?: number }) => <img src={tileUrl} width={size} height={size} alt="" />;
-
-/** The custom genie wordmark. */
+/** The Genie logo, straight from the generated brand assets. */
 export const Wordmark = ({ height = 24 }: { height?: number }) => <img src={wordmarkUrl} height={height} alt="genie" style={{ display: 'block' }} />;
 
-/** The sparkle alone (inherits currentColor), for buttons and chips. */
+/** The wordmark's spark (same path as brand/build.mjs, inherits currentColor), for buttons and chips. */
 export function SparkGlyph({ size = 16 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="-27 -33 54 66" aria-hidden="true">
-      <g fill="currentColor">{SPARKLE}</g>
+    <svg width={size} height={size} viewBox="-15 -15 30 30" aria-hidden="true">
+      <path fill="currentColor" d="M0 -14Q1.5 -1.5 10.5 0Q1.5 1.5 0 14Q-1.5 1.5 -10.5 0Q-1.5 -1.5 0 -14Z" />
     </svg>
   );
 }

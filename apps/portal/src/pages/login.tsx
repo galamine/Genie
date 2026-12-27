@@ -17,7 +17,7 @@ export function Login() {
   return (
     <main className="grid min-h-dvh place-items-center p-4">
       <div className="w-full max-w-sm rounded-2xl border bg-card p-6">
-        <img src="/genie-lockup.svg" alt="genie" className="h-11" />
+        <img src="/genie-wordmark.svg" alt="genie" className="h-11" />
         <h1 className="mt-4">Admin portal</h1>
         <p className="mt-1 mb-5 text-muted-foreground">For Galamane staff</p>
         {error && <ErrorNote>{error}</ErrorNote>}

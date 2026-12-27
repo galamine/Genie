@@ -43,7 +43,7 @@ function Refresh() {
   return <Button size="icon-sm" variant="ghost" aria-label="Refresh" title="Refresh" onClick={() => client.invalidateQueries()}><RefreshCw className={cn(busy && 'motion-safe:animate-spin')} /></Button>;
 }
 
-const Logo = () => <img src="/genie-lockup.svg" alt="genie" className="h-8" />;
+const Logo = () => <img src="/genie-wordmark.svg" alt="genie" className="h-8" />;
 
 function Shell() {
   const [menu, setMenu] = useState(false);

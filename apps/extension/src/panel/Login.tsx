@@ -4,13 +4,13 @@ import { useState } from 'preact/hooks';
 import * as api from './api';
 import { checkCompany, CompanyFields, EMPTY_COMPANY } from './Company';
 import { toGenieError, type GenieError } from './errors';
-import { Spark, SparkGlyph, Wordmark } from './icons';
+import { SparkGlyph, Wordmark } from './icons';
 import type { Auth, Settings } from './store';
 import { ErrorCard, VERSION } from './ui';
 
 interface Props { notice: GenieError | null; settings: Settings; onLogin: (a: Auth) => void; onSettings: (s: Settings) => void }
 
-const Brand = () => <div class="row" style={{ gap: '12px' }}><Spark size={48} /><Wordmark height={40} /></div>;
+const Brand = () => <div class="row"><Wordmark height={48} /></div>;
 
 export function Login(props: Props) {
   const { settings, onLogin, onSettings } = props;

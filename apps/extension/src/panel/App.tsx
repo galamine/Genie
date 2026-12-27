@@ -5,7 +5,7 @@ import type { FieldResult, FillSource } from '../portals/types';
 import * as api from './api';
 import { CompanyCard } from './Company';
 import { GenieError, toGenieError } from './errors';
-import { Icon, Spark, SparkGlyph, Wordmark } from './icons';
+import { Icon, SparkGlyph, Wordmark } from './icons';
 import { compressImage } from './image';
 import { applyEdit, blockers, canConfirm, contactReady, effectiveStatus, pageState, pageValues, startView, surnameChoice, type PageState, type UiStatus, type View } from './logic';
 import { Login } from './Login';
@@ -183,9 +183,8 @@ export function App() {
   return (
     <>
       <header class="top">
-        <Spark size={36} />
         <div>
-          <Wordmark height={24} />
+          <Wordmark height={28} />
           <div class="meta">Hi {firstName} · {adapter.name}</div>
         </div>
         <div class="actions">
