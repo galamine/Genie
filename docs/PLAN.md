@@ -139,4 +139,13 @@ Concept **C: scan, then reveal**. A gold beam sweeps the operator's own photos w
 - Company profile: name, country, contact person, phone, email; optional licence or CR number and trip settings for the team. Trip settings changed in a browser win over the company's.
 - Admin portal for `genie_admin` only, served at the API's home page. That role can only be given with database access.
 - Turning a company or person off takes effect on their next request.
+- Changing a password (or resetting it with `user-add.ts`) signs out every other device, through a session number in the token.
 - Emails are not verified until forgot-password brings an email service.
+
+## Admin portal redesign (agreed 2026-12-27)
+- For Galamane staff only. A company admin view was considered and left for later.
+- React, Vite, Tailwind, shadcn/ui, Recharts, TanStack Query and Table in `apps/portal`, built into `apps/api/public`: one Vercel project, one address, same content security policy. Page addresses come after `#`, so the server needs no routing rules.
+- The dashboard leads with problems, not totals. Limits for "needs attention" are in the README.
+- Audit log: every admin change and its audit row are one SQL statement (`lib/audit.ts`), so neither can exist without the other. New table `admin_audit`: run `db:push` **before** deploying, or every admin change fails.
+- Activity and the audit log share `api/admin/logs`, because Vercel's Hobby plan allows 12 functions and that makes 12. The next endpoint has to join an existing one, or needs the Pro plan.
+- Left out on purpose: CSV export, an autofill page, password reset links, dark mode, cost estimates.

@@ -5,10 +5,11 @@ import type { FieldResult, FillSource } from '../portals/types';
 import * as api from './api';
 import { CompanyCard } from './Company';
 import { GenieError, toGenieError } from './errors';
-import { Icon, Spark, SparkGlyph, Wordmark } from './icons';
+import { Icon, SparkGlyph, Wordmark } from './icons';
 import { compressImage } from './image';
 import { applyEdit, blockers, canConfirm, contactReady, effectiveStatus, pageState, pageValues, startView, surnameChoice, type PageState, type UiStatus, type View } from './logic';
 import { Login } from './Login';
+import { PasswordCard } from './Password';
 import { detect, runFill, scan, type Detection } from './portal-bridge';
 import { Reading, Reveal, type RevealRow } from './Reading';
 import { clearApplicant, EMPTY_APPLICANT, loadAll, saveApplicant, saveAuth, saveCompanyInfo, saveSettings, tripDefaults, type Applicant, type Auth, type CompanyInfo, type Settings } from './store';
@@ -182,9 +183,8 @@ export function App() {
   return (
     <>
       <header class="top">
-        <Spark size={36} />
         <div>
-          <Wordmark height={24} />
+          <Wordmark height={28} />
           <div class="meta">Hi {firstName} · {adapter.name}</div>
         </div>
         <div class="actions">
@@ -201,6 +201,7 @@ export function App() {
         {error && <ErrorCard error={error} onClose={() => setError(null)} onRetry={!a.result && a.images.front && a.images.last && !busy ? doExtract : undefined} />}
         {org && !org.complete && org.canEdit && !showSettings && !reading && <Banner kind="warn">Your company profile is not complete. <button class="link" onClick={() => setShowSettings(true)}>Complete it</button></Banner>}
         {showSettings && org?.company && <CompanyCard key={org.company.name} info={org} apiUrl={settings.apiUrl} token={auth.token} onSaved={keepOrg} />}
+        {showSettings && <PasswordCard apiUrl={settings.apiUrl} token={auth.token} email={auth.user.email} onChanged={(token) => { const next = { ...auth, token }; setAuth(next); saveAuth(next); }} />}
         {showSettings && <SettingsCard settings={settings} onChange={(s) => { setSettings(s); saveSettings(s); }} onScan={det?.onPortal ? doScan : undefined} />}
         {busy && <Reading images={a.images} />}
         {!reading && <section class="hero">

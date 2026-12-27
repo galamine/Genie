@@ -9,3 +9,5 @@ release/
 samples/
 fixtures-private/
 *.private.html
+# Built from apps/portal
+apps/api/public/

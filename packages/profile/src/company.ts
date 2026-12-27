@@ -22,10 +22,15 @@ export type CompanyDraft = { [K in keyof Company]: K extends 'name' ? string : C
 export const companyComplete = (c: CompanyDraft) => CompanySchema.safeParse(c).success;
 
 export const PASSWORD_MIN = 10;
+/** Long enough, within bcrypt's 72 bytes, and not built from the person's email name. */
+export function goodPassword(password: string, email: string): boolean {
+  const name = email.split('@')[0].toLowerCase();
+  return password.length >= PASSWORD_MIN && new TextEncoder().encode(password).length <= 72 && !(name.length >= 4 && password.toLowerCase().includes(name));
+}
 export const SignupSchema = z.object({
   code: z.string().min(1).max(60),
   name: text(120),
   email: z.email().max(200).transform((s) => s.toLowerCase()),
-  password: z.string().min(PASSWORD_MIN).refine((p) => new TextEncoder().encode(p).length <= 72), // bcrypt ignores the rest
+  password: z.string().min(1).max(200), // checked with goodPassword
   company: CompanySchema.optional(),
 });

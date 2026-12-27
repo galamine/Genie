@@ -26,6 +26,8 @@ export const users = pgTable('users', {
   name: text('name'),
   email: text('email').notNull().unique(),
   passwordHash: text('password_hash').notNull(),
+  /** Part of every token. Raising it signs the person out everywhere. */
+  sessionVersion: integer('session_version').notNull().default(0),
   role: roleEnum('role').notNull().default('operator'),
   active: boolean('active').notNull().default(true),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -80,6 +82,21 @@ export const loginAttempts = pgTable('login_attempts', {
   id: uuid('id').primaryKey().defaultRandom(),
   email: text('email').notNull(),
   ok: boolean('ok').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type AuditAction = 'company.limit' | 'company.active' | 'user.role' | 'user.active' | 'invite.create' | 'invite.cancel';
+
+/** What Genie admins changed in the portal. Written in the same SQL statement as the change (lib/audit.ts). */
+export const adminAudit = pgTable('admin_audit', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  actorId: uuid('actor_id').notNull().references(() => users.id),
+  action: text('action').$type<AuditAction>().notNull(),
+  orgId: uuid('org_id').references(() => orgs.id),
+  /** Company name, person's email or last characters of a code, as it was at the time. */
+  subject: text('subject').notNull(),
+  before: jsonb('before'),
+  after: jsonb('after'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

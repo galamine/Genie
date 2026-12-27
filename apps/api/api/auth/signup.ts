@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { db, schema } from '../../lib/db.js';
 import { handle, HttpError, json, preflight, signToken } from '../../lib/http.js';
 import { findInvite, redeemInvite } from '../../lib/invites.js';
-import { SignupSchema } from '../../lib/profile.js';
+import { goodPassword, SignupSchema } from '../../lib/profile.js';
 
 export const OPTIONS = preflight;
 
@@ -27,6 +27,7 @@ export const POST = handle(async (req) => {
   const parsed = SignupSchema.safeParse(body);
   if (!parsed.success) throw new HttpError(400, parsed.error.issues.every((i) => i.path[0] === 'company') ? 'COMPANY_DETAILS' : 'SIGNUP_DETAILS');
   const { code, name, email, password, company } = parsed.data;
+  if (!goodPassword(password, email)) throw new HttpError(400, 'PASSWORD_WEAK');
   const invite = await findInvite(code); // before the costly password hash
   if (!invite) throw new HttpError(400, 'INVITE_INVALID');
   if (!invite.orgId && !company) throw new HttpError(400, 'COMPANY_DETAILS');

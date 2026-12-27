@@ -1,0 +1,44 @@
+@import 'tailwindcss';
+
+/* Same design tokens as the extension panel, under the names shadcn/ui uses. Light only. */
+@custom-variant dark (&:is(.dark *));
+:root {
+  --background: #ffffff; --foreground: #121216;
+  --page: #f4f4f6;
+  --card: #ffffff; --card-foreground: #121216;
+  --popover: #ffffff; --popover-foreground: #121216;
+  --primary: #0b0b0f; --primary-foreground: #ffffff;
+  --secondary: #ececf0; --secondary-foreground: #121216;
+  --muted: #f4f4f6; --muted-foreground: #63636e;
+  --accent: #f4f4f6; --accent-foreground: #121216;
+  --destructive: #b42323;
+  --border: #ececf0; --input: #dedee4; --ring: #5b3df5;
+  --violet: #5b3df5; --violet-bg: #efebff; --violet-text: #4330b8;
+  --ok: #17734a; --ok-bg: #e8f7ef;
+  --warn: #8a5a00; --warn-bg: #fff4db;
+  --bad: #b42323; --bad-bg: #fdecec;
+  --radius: 0.75rem;
+}
+@theme inline {
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --color-background: var(--background); --color-foreground: var(--foreground); --color-page: var(--page);
+  --color-card: var(--card); --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover); --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary); --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary); --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted); --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent); --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border); --color-input: var(--input); --color-ring: var(--ring);
+  --color-violet: var(--violet); --color-violet-bg: var(--violet-bg); --color-violet-text: var(--violet-text);
+  --color-ok: var(--ok); --color-ok-bg: var(--ok-bg);
+  --color-warn: var(--warn); --color-warn-bg: var(--warn-bg);
+  --color-bad: var(--bad); --color-bad-bg: var(--bad-bg);
+  --radius-sm: calc(var(--radius) - 4px); --radius-md: calc(var(--radius) - 2px); --radius-lg: var(--radius); --radius-xl: calc(var(--radius) + 4px);
+}
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  body { @apply bg-page font-sans text-sm text-foreground antialiased; }
+  h1 { @apply text-2xl font-semibold tracking-tight; }
+  button:not(:disabled), [role='button']:not(:disabled) { cursor: pointer; }
+}

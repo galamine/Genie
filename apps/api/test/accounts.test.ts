@@ -13,16 +13,19 @@ process.env.JWT_SECRET = 'test-secret-test-secret-test-secret';
 
 const signup = await import('../api/auth/signup.js');
 const login = await import('../api/auth/login.js');
+const password = await import('../api/auth/password.js');
 const company = await import('../api/company.js');
 const companies = await import('../api/admin/companies.js');
 const users = await import('../api/admin/users.js');
 const invites = await import('../api/admin/invites.js');
+const stats = await import('../api/admin/stats.js');
+const logs = await import('../api/admin/logs.js');
 const { signToken } = await import('../lib/http.js');
 
 type Handler = (r: Request) => Promise<Response>;
-async function call(h: Handler, body?: unknown, token?: string, method = 'POST') {
+async function call(h: Handler, body?: unknown, token?: string, method = 'POST', query = '') {
   const headers = { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) };
-  const res = await h(new Request('http://test/', { method, body: method === 'GET' ? undefined : JSON.stringify(body), headers }));
+  const res = await h(new Request(`http://test/${query}`, { method, body: method === 'GET' ? undefined : JSON.stringify(body), headers }));
   return { status: res.status, body: (await res.json()) as any };
 }
 const profile = {
@@ -31,13 +34,14 @@ const profile = {
 };
 const PASSWORD = 'long enough password';
 const person = (n: string) => ({ name: n, email: `${n}@example.com`, password: PASSWORD });
-let admin = '';
+let admin = '', adminId = '';
 const invite = async (orgId: string | null = null, maxUses = 5): Promise<string> => (await call(invites.POST, { orgId, maxUses }, admin)).body.code;
 const orgsNamed = (name: string) => testDb.select().from(schema.orgs).where(eq(schema.orgs.name, name));
 
 beforeAll(async () => {
   for (const s of await generateMigration(generateDrizzleJson({}), generateDrizzleJson(schema))) await pg.exec(s);
   const [u] = await testDb.insert(schema.users).values({ email: 'boss@example.com', passwordHash: 'x', role: 'genie_admin' }).returning();
+  adminId = u.id;
   admin = await signToken(u.id);
 }, 60_000);
 
@@ -84,7 +88,8 @@ describe('signup', () => {
 
   it('refuses weak passwords, and never lets the caller choose a role', async () => {
     const code = await invite();
-    expect((await call(signup.POST, { code, ...person('weak'), password: 'short', company: profile })).body.code).toBe('SIGNUP_DETAILS');
+    expect((await call(signup.POST, { code, ...person('weak'), password: 'short', company: profile })).body.code).toBe('PASSWORD_WEAK');
+    expect((await call(signup.POST, { code, ...person('galaxytravel'), password: 'galaxytravel1', company: profile })).body.code).toBe('PASSWORD_WEAK');
     const r = await call(signup.POST, { code, ...person('sneaky'), role: 'genie_admin', company: profile });
     expect(r.body.user.role).toBe('org_admin');
   });
@@ -93,6 +98,36 @@ describe('signup', () => {
     const code = await invite();
     expect(JSON.stringify(await testDb.select().from(schema.invites))).not.toContain(code);
     expect(JSON.stringify((await call(invites.GET, undefined, admin, 'GET')).body)).not.toContain('codeHash');
+  });
+});
+
+describe('change password', () => {
+  const NEW = 'another good secret';
+  it('signs out every other device and keeps this one', async () => {
+    const other = (await call(signup.POST, { code: await invite(), ...person('changer'), company: profile })).body.token;
+    const mine = (await call(login.POST, { email: 'changer@example.com', password: PASSWORD })).body.token;
+    const r = await call(password.POST, { current: PASSWORD, next: NEW }, mine);
+    expect(r.status).toBe(200);
+    expect((await call(company.GET, undefined, r.body.token, 'GET')).status).toBe(200);
+    for (const old of [mine, other]) expect((await call(company.GET, undefined, old, 'GET')).body.code).toBe('SESSION_EXPIRED');
+    expect((await call(login.POST, { email: 'changer@example.com', password: PASSWORD })).status).toBe(401);
+    const again = await call(login.POST, { email: 'changer@example.com', password: NEW });
+    expect((await call(company.GET, undefined, again.body.token, 'GET')).status).toBe(200);
+  });
+
+  it('refuses weak or unchanged passwords, needs a session, and locks after 5 wrong guesses', async () => {
+    const token = (await call(signup.POST, { code: await invite(), ...person('guesser'), company: profile })).body.token;
+    expect((await call(password.POST, { current: PASSWORD, next: NEW })).status).toBe(401);
+    for (const next of ['short', 'xx-guesser-xx', PASSWORD]) expect((await call(password.POST, { current: PASSWORD, next }, token)).body.code).toBe('PASSWORD_WEAK');
+    for (let i = 0; i < 5; i++) expect(await call(password.POST, { current: 'wrong', next: NEW }, token)).toMatchObject({ status: 400, body: { code: 'PASSWORD_WRONG' } });
+    expect((await call(password.POST, { current: PASSWORD, next: NEW }, token)).body.code).toBe('LOGIN_LOCKED');
+  });
+
+  it('tokens from before this feature keep working until the password changes', async () => {
+    const { SignJWT } = await import('jose');
+    const [u] = await testDb.select().from(schema.users).where(eq(schema.users.email, 'guesser@example.com'));
+    const old = await new SignJWT({}).setProtectedHeader({ alg: 'HS256' }).setSubject(u.id).setExpirationTime('1h').sign(new TextEncoder().encode(process.env.JWT_SECRET));
+    expect((await call(company.GET, undefined, old, 'GET')).status).toBe(200);
   });
 });
 
@@ -118,6 +153,7 @@ describe('admin portal', () => {
   const all: [string, Handler, string][] = [
     ['companies', companies.GET, 'GET'], ['companies', companies.PATCH, 'PATCH'], ['users', users.GET, 'GET'], ['users', users.PATCH, 'PATCH'],
     ['invites', invites.GET, 'GET'], ['invites', invites.POST, 'POST'], ['invites', invites.PATCH, 'PATCH'],
+    ['stats', stats.GET, 'GET'], ['logs', logs.GET, 'GET'],
   ];
   it('is closed to company admins and to anyone signed out', async () => {
     const boss = (await call(signup.POST, { code: await invite(), ...person('nosy'), company: profile })).body.token;
@@ -154,5 +190,100 @@ describe('admin portal', () => {
     expect((await call(users.PATCH, { id: id('operator'), role: 'genie_admin' }, admin, 'PATCH')).status).toBe(400);
     expect((await call(users.PATCH, { id: id('genie_admin'), active: false }, admin, 'PATCH')).status).toBe(403);
     expect((await call(users.PATCH, { id: id('operator'), role: 'org_admin' }, admin, 'PATCH')).status).toBe(200);
+  });
+});
+
+describe('audit log', () => {
+  const log = async (query = '') => (await call(logs.GET, undefined, admin, 'GET', `?list=changes${query}`)).body;
+  it('records who changed what, with old and new values, and skips changes that change nothing', async () => {
+    const [org] = await testDb.insert(schema.orgs).values({ name: 'Audit Co' }).returning();
+    const [u] = await testDb.insert(schema.users).values({ email: 'audited@example.com', passwordHash: 'x', orgId: org.id }).returning();
+    const start = (await log()).total;
+    expect((await call(companies.PATCH, { id: org.id, monthlyCap: 20, active: true }, admin, 'PATCH')).status).toBe(200);
+    await call(companies.PATCH, { id: org.id, monthlyCap: null }, admin, 'PATCH');
+    await call(companies.PATCH, { id: org.id, monthlyCap: null }, admin, 'PATCH');
+    await call(users.PATCH, { id: u.id, role: 'org_admin', active: false }, admin, 'PATCH');
+    const { rows, total } = await log();
+    expect(total - start).toBe(4);
+    const mine = rows.filter((r: { orgId: string }) => r.orgId === org.id);
+    expect(mine).toContainEqual(expect.objectContaining({ action: 'company.limit', subject: 'Audit Co', before: null, after: 20, actorEmail: 'boss@example.com' }));
+    expect(mine).toContainEqual(expect.objectContaining({ action: 'company.limit', before: 20, after: null }));
+    expect(mine).toContainEqual(expect.objectContaining({ action: 'user.role', subject: 'audited@example.com', before: 'operator', after: 'org_admin' }));
+    expect(mine).toContainEqual(expect.objectContaining({ action: 'user.active', before: true, after: false }));
+    expect((await testDb.select().from(schema.users).where(eq(schema.users.id, u.id)))[0]).toMatchObject({ role: 'org_admin', active: false });
+  });
+
+  it('a change to a company that does not exist fails and logs nothing', async () => {
+    const start = (await log()).total;
+    expect((await call(companies.PATCH, { id: crypto.randomUUID(), active: false }, admin, 'PATCH')).status).toBe(404);
+    expect((await log()).total).toBe(start);
+  });
+
+  it('records invites without the code', async () => {
+    const code = await invite();
+    const [i] = await testDb.select().from(schema.invites).where(eq(schema.invites.hint, code.slice(-4)));
+    for (let n = 0; n < 2; n++) await call(invites.PATCH, { id: i.id }, admin, 'PATCH');
+    const { rows } = await log('&about=invite');
+    expect(rows.filter((r: { subject: string }) => r.subject === code.slice(-4)).map((r: { action: string }) => r.action).sort()).toEqual(['invite.cancel', 'invite.create']);
+    expect(rows.every((r: { action: string }) => r.action.startsWith('invite.'))).toBe(true);
+    expect(JSON.stringify(rows)).not.toContain(code);
+  });
+});
+
+describe('dashboard and activity', () => {
+  const HOUR = 3_600_000;
+  const get = async (h: Handler, query: string) => (await call(h, undefined, admin, 'GET', query)).body;
+  let orgId = '', quietId = '';
+  beforeAll(async () => {
+    await testDb.delete(schema.extractions);
+    const [a] = await testDb.insert(schema.orgs).values({ name: 'Busy Co', monthlyCap: 1 }).returning();
+    const [b] = await testDb.insert(schema.orgs).values({ name: 'Quiet Co' }).returning();
+    [orgId, quietId] = [a.id, b.id];
+    const row = (ms: number, more: object = {}) => ({ userId: adminId, orgId: a.id, portal: 'p', model: 'm', durationMs: 1000, ok: true, createdAt: new Date(Date.now() - ms), ...more });
+    await testDb.insert(schema.extractions).values([
+      row(1000), row(1000, { durationMs: 3000 }), row(1000, { durationMs: 9000 }),
+      row(1000, { ok: false, error: '[AB12-CD34] SERVICE_BUSY: gemini busy (429)' }), row(1000, { ok: false, error: '[AB99-0000] TWO_FRONT_PAGES' }), row(1000, { ok: false, error: '[AB99-0001] SERVICE_BUSY: gemini busy (429)' }),
+      row(8 * 24 * HOUR, { orgId: b.id }),
+    ]);
+    const results = [{ field: 'familyName', outcome: 'not_found' as const }, { field: 'givenName', outcome: 'filled' as const }, { field: 'mother', outcome: 'skipped' as const }];
+    await testDb.insert(schema.fillEvents).values(Array.from({ length: 5 }, () => ({ userId: adminId, portal: 'oman', step: '1', extensionVersion: '1', results })));
+  });
+
+  it('compares periods and fills in empty days', async () => {
+    const s = await get(stats.GET, '?days=7');
+    expect(s.current).toMatchObject({ reads: 3, failed: 3, medianMs: 3000, companies: 1 });
+    expect(s.previous).toMatchObject({ reads: 1, failed: 0 });
+    expect(s.series).toHaveLength(7);
+    expect(s.series.reduce((n: number, d: { ok: number }) => n + d.ok, 0)).toBe(3);
+    expect(s.reasons).toEqual([{ code: 'SERVICE_BUSY', n: 2 }, { code: 'TWO_FRONT_PAGES', n: 1 }]);
+    expect(s.top[0]).toMatchObject({ name: 'Busy Co', reads: 3, failed: 3 });
+    expect((await get(stats.GET, `?days=30&org=${quietId}`)).current).toMatchObject({ reads: 1, failed: 0 });
+  });
+
+  it('lists what needs attention, and nothing else', async () => {
+    const { attention } = await get(stats.GET, '?days=7');
+    expect(attention).toEqual([
+      { kind: 'failures', failed: 3, total: 6, reason: 'SERVICE_BUSY' },
+      { kind: 'limit', id: orgId, name: 'Busy Co', used: 3, cap: 1 },
+      { kind: 'autofill', portal: 'oman', field: 'familyName', failed: 5, total: 5 },
+      { kind: 'quiet', id: quietId, name: 'Quiet Co', lastRead: expect.any(String) },
+    ]);
+  });
+
+  it('filters activity, and finds a read from a pasted error report', async () => {
+    const list = (q: string) => get(logs.GET, `?list=reads${q}`);
+    expect((await list('')).total).toBe(7);
+    expect((await list(`&org=${orgId}&result=failed`)).total).toBe(3);
+    expect((await list(`&to=${new Date(Date.now() - 24 * HOUR).toISOString()}`)).total).toBe(1);
+    const hit = await list(`&ref=${encodeURIComponent('Reference: ab12-cd34\nTime: now')}`);
+    expect(hit.rows).toEqual([expect.objectContaining({ ref: 'AB12-CD34', code: 'SERVICE_BUSY', detail: 'gemini busy (429)', company: 'Busy Co' })]);
+    expect((await list('&ref=ab99')).total).toBe(2);
+    expect((await list('&ref=%25')).total).toBe(3);
+    expect(JSON.stringify(await list(''))).not.toMatch(/hash/i);
+  });
+
+  it('refuses unknown filters', async () => {
+    for (const q of ['?days=8', '?org=x']) expect((await call(stats.GET, undefined, admin, 'GET', q)).status).toBe(400);
+    for (const q of ['', '?list=other', '?list=reads&page=-1']) expect((await call(logs.GET, undefined, admin, 'GET', q)).status).toBe(400);
   });
 });

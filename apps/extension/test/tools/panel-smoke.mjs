@@ -30,6 +30,10 @@ await ctx.route('**/api/**', async (route) => {
     if (b.code === 'BAD') return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'x', code: 'INVITE_INVALID', ref: 'AA11-BB22' }) });
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b.email ? { token: 'test-token', user: { name: b.name, email: b.email, role: 'org_admin', org: b.company?.name } } : { company: b.code === 'JOIN' ? 'Blue Travel' : null }) });
   }
+  if (u.pathname.endsWith('/password')) {
+    const ok = sent().current === 'long enough password';
+    return route.fulfill({ status: ok ? 200 : 400, contentType: 'application/json', body: JSON.stringify(ok ? { token: 'new-token' } : { error: 'x', code: 'PASSWORD_WRONG' }) });
+  }
   if (u.pathname.endsWith('/company')) {
     if (route.request().method() === 'PUT') orgInfo = { company: sent(), complete: true, canEdit: true };
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(orgInfo) });
@@ -72,6 +76,17 @@ await page.waitForSelector('button:has-text("Saved")');
 await page.screenshot({ path: `${shots}/panel-company.png`, fullPage: true });
 signup.saved = orgInfo.company.defaults;
 orgInfo = { ...orgInfo, company: { ...orgInfo.company, defaults: { ...orgInfo.company.defaults, phoneCode: '+968' } } };
+await page.click('summary:has-text("Change password")');
+await page.fill('#pw-current', 'nope'); await page.fill('#pw-next', 'my asha password'); await page.fill('#pw-again', 'different');
+await page.click('button:has-text("Change password")'); await page.waitForSelector('text=do not match');
+await page.fill('#pw-again', 'my asha password');
+await page.click('button:has-text("Change password")'); await page.waitForSelector('text=Choose a stronger password');
+await page.fill('#pw-next', 'a fresh long secret'); await page.fill('#pw-again', 'a fresh long secret');
+await page.click('button:has-text("Change password")'); await page.waitForSelector('text=current password is not right');
+await page.screenshot({ path: `${shots}/panel-password.png` });
+await page.fill('#pw-current', 'long enough password');
+await page.click('button:has-text("Change password")'); await page.waitForSelector('text=Password changed');
+signup.newTokenKept = (await page.evaluate(() => chrome.storage.local.get('auth'))).auth.token;
 await page.click('button[aria-label="Settings"]');
 signup.bannerGone = (await page.locator('text=Complete it').count()) === 0;
 await page.click('button[aria-label="Log out"]'); await page.click('dialog.modal button:has-text("Log out")');
