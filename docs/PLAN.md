@@ -99,7 +99,7 @@ Concept **C: scan, then reveal**. A gold beam sweeps the operator's own photos w
 |---|---|
 | Old extension version in the field | `/api/health` returns `minExtensionVersion`. Builds below it show "update required" (a kill switch for a broken adapter). |
 | Fixing adapters remotely | Non-personal **fill telemetry** in the usage log: step, field id, result (`filled`, `not_found`, `rejected`, `no_option`). Never values. |
-| Cost runaway | Optional monthly extraction cap per org (`orgs.monthly_cap`). Null means unlimited. |
+| Cost runaway | Optional monthly extraction cap per org (`orgs.monthly_cap`). Null means unlimited. When it is reached, the panel covers the upload section as soon as it opens (`limitReached` from `/api/company`); an applicant already read can still be filled. |
 
 ## Portal facts (from the client's saved HTML)
 - Java/JSP with jQuery and DWR, **not ASP.NET**. Changing a field doesn't reload the page. jQuery `change` handlers react to native events.

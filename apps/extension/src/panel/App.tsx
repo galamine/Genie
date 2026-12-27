@@ -78,7 +78,15 @@ export function App() {
     api.health(settings.apiUrl).then((h) => setUpdateRequired(api.versionLt(VERSION, h.minExtensionVersion) ? h.minExtensionVersion : null)).catch(() => {});
   }, [settings?.apiUrl]);
 
-  const keepOrg = (info: CompanyInfo) => { setOrg(info); saveCompanyInfo(info); };
+  // Saving the profile replies without the limit, so the last known value is kept.
+  const keepOrg = (info: CompanyInfo) => setOrg((cur) => { const next = { limitReached: cur?.limitReached, ...info }; saveCompanyInfo(next); return next; });
+  const tokenRef = useRef(auth?.token); tokenRef.current = auth?.token;
+  /** Loads the company again, mainly to learn whether the monthly limit is reached. Dropped if the person logged out meanwhile. */
+  const reloadOrg = async () => {
+    if (!auth || !settings) return;
+    const info = await api.company(settings.apiUrl, auth.token);
+    if (tokenRef.current === auth.token) keepOrg(info);
+  };
   useEffect(() => {
     if (!auth || !settings) return;
     let current = true; // the company is a nicety: if it cannot be loaded, the saved copy stays
@@ -122,7 +130,7 @@ export function App() {
   };
   const newApplicant = () => {
     const name = [a.profile?.givenNames, a.profile?.surname].filter(Boolean).join(' ') || 'this applicant';
-    setAsk({ title: 'Start a new applicant?', confirm: 'Start new', danger: true, body: `This clears the data for ${name}.`, run: () => { dropFill(); update(EMPTY_APPLICANT); setView(0); setError(null); } });
+    setAsk({ title: 'Start a new applicant?', confirm: 'Start new', danger: true, body: `This clears the data for ${name}.`, run: () => { dropFill(); update(EMPTY_APPLICANT); setView(0); setError(null); reloadOrg().catch(() => {}); } });
   };
   const reupload = () => setAsk({
     title: 'Read the passport again?', confirm: 'Start over', danger: true, body: 'The details and your edits will be replaced. The images are kept.',
@@ -147,7 +155,12 @@ export function App() {
       if (read !== readRef.current) return;
       update({ ...a, extra: a.extra.phone ? a.extra : { ...a.extra, phoneCode: tripDefaults(settings, org).phoneCode }, result: r, profile: r.profile, status: r.status, confirmed: [], fills: undefined });
       setRevealing(true);
-    } catch (e) { if (read === readRef.current) handleApiError(e); } finally { if (read === readRef.current) setBusy(false); }
+      reloadOrg().catch(() => {}); // this read may have been the last one of the month
+    } catch (e) {
+      if (read !== readRef.current) return;
+      if (org && toGenieError(e).code === 'LIMIT_REACHED') keepOrg({ ...org, limitReached: true }); // the cover says it, so no error card
+      else handleApiError(e);
+    } finally { if (read === readRef.current) setBusy(false); }
   };
 
   const trip = tripDefaults(settings, org);
@@ -184,6 +197,7 @@ export function App() {
 
   const pages = adapter.steps.map((s) => ({ spec: s, here: s.key === step?.key, fill: a.fills?.[s.key], state: source ? pageState(a.fills?.[s.key], pageValues(s, source)) : 'todo' as PageState }));
   const reading = busy || revealing;
+  const limited = !!org?.limitReached;
   const revealSummary = [[counts.verified, 'verified'], [counts.review, 'to check'], [counts.flagged, counts.flagged === 1 ? 'needs you' : 'need you']]
     .filter(([n]) => n).map(([n, word]) => `${n} ${word}`).join(' · ');
 
@@ -213,7 +227,7 @@ export function App() {
 
       <main class="scroll" ref={mainRef} hidden={covered}>
         {updateRequired && <Banner kind="bad">This Genie version is out of date. Update to v{updateRequired} or newer before filling.</Banner>}
-        {error && <ErrorCard error={error} onClose={() => setError(null)} onRetry={!a.result && a.images.front && a.images.last && !busy ? doExtract : undefined} />}
+        {error && <ErrorCard error={error} onClose={() => setError(null)} onRetry={!a.result && !limited && a.images.front && a.images.last && !busy ? doExtract : undefined} />}
         {incomplete && !reading && <Banner kind="warn">Your company profile is not complete. <button class="link" onClick={() => setSetup('open')}>Complete it</button></Banner>}
         {busy && <Reading images={a.images} />}
         {!reading && <section class="hero">
@@ -228,7 +242,7 @@ export function App() {
               <div class="num">{a.profile.passportNumber ?? '—'} · {a.profile.nationality ?? '—'}</div>
               <div class="btns">
                 <button class="btn btn-sm" onClick={newApplicant}><Icon name="plus" size={14} />New applicant</button>
-                <button class="btn btn-sm" onClick={reupload}><Icon name="refresh" size={14} />Re-upload</button>
+                <button class="btn btn-sm" disabled={limited} title={limited ? ERRORS.LIMIT_REACHED.title : undefined} onClick={reupload}><Icon name="refresh" size={14} />Re-upload</button>
               </div>
             </>
           ) : (
@@ -243,7 +257,9 @@ export function App() {
         {revealing && a.profile && <Reveal rows={revealRows(a)} summary={revealSummary} onDone={() => { setRevealing(false); setView(1); }} />}
 
         {!reading && view === 0 && (!a.result ? (
-          <section class="section">
+          <section class={`section ${limited ? 'limited' : ''}`}>
+            {limited && <LimitCover onCheck={reloadOrg} />}
+            <div class="limit-under" inert={limited}>
             <div class="section-head"><span class="section-title">Passport pages</span>
               {a.images.front && a.images.last && <button class="link" onClick={() => update({ ...a, images: { front: a.images.last, last: a.images.front } })}><span class="row" style={{ gap: '4px' }}><Icon name="swap" size={13} />Swap</span></button>}
             </div>
@@ -255,6 +271,7 @@ export function App() {
               <span class="spark"><SparkGlyph /></span>Read passport
             </button>
             <p class="tiny" style={{ textAlign: 'center', margin: '8px 0 0' }}>JPG, PNG or WebP · drop, browse or paste</p>
+            </div>
           </section>
         ) : (
           <section class="section">
@@ -489,6 +506,25 @@ function Drop({ label, hint, src, onFile }: { label: string; hint: string; src: 
       )}
       <input type="file" accept="image/jpeg,image/png,image/webp" aria-label={label} onChange={(e) => onFile(e.currentTarget.files?.[0])} />
     </label>
+  );
+}
+
+/** Covers the upload section when the month's reads are used up, so nobody uploads for nothing. */
+function LimitCover({ onCheck }: { onCheck: () => Promise<void> }) {
+  const [state, setState] = useState<'idle' | 'checking' | 'same' | 'failed'>('idle');
+  const now = new Date();
+  const reset = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+  // When the limit has been raised this cover is removed, so 'same' is only ever seen when it has not.
+  const check = () => { setState('checking'); onCheck().then(() => setState('same'), () => setState('failed')); };
+  return (
+    <div class="limit-cover" role="status">
+      <span class="ic"><Icon name="lock" size={18} /></span>
+      <b>{ERRORS.LIMIT_REACHED.title}</b>
+      <p>Your company has used all its passport reads. The limit resets on {reset}. To read more now, contact Galamane.</p>
+      <button type="button" class="btn btn-light btn-sm" disabled={state === 'checking'} onClick={check}><Icon name="refresh" size={13} />{state === 'checking' ? 'Checking…' : 'Check again'}</button>
+      {state === 'same' && <span class="tiny">Still at the limit</span>}
+      {state === 'failed' && <span class="tiny">Could not check. Try again.</span>}
+    </div>
   );
 }
 

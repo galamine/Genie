@@ -116,6 +116,15 @@ await page.click('button[aria-label="Settings"]');
 signup.operatorReadsOnly = (await page.locator('text=New Travel LLC').isVisible()) && (await page.locator('#co-name').count()) === 0;
 await page.click('button[aria-label="Back"]');
 orgInfo = finished;
+// Monthly limit reached: the upload section is covered as soon as the panel opens, and opens up once the limit is raised.
+orgInfo = { ...finished, limitReached: true };
+await Promise.all([page.waitForNavigation(), page.click('button[aria-label="Refresh"]')]);
+await page.waitForSelector('.limit-cover');
+signup.limitBlocksUpload = await page.locator('.limit-under').evaluate((e) => e.inert);
+await page.click('.limit-cover button'); await page.waitForSelector('text=Still at the limit');
+await page.screenshot({ path: `${shots}/panel-limit.png` });
+orgInfo = finished;
+await page.click('.limit-cover button'); await page.waitForSelector('.limit-cover', { state: 'detached' });
 // 1x1 PNG
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const inputs = await page.$$('input[type=file]');
@@ -153,6 +162,15 @@ failWith = { status: 504, html: '<h1>FUNCTION_INVOCATION_TIMEOUT</h1>' };
 await page.click('button:has-text("Read passport")');
 await page.waitForSelector('text=Reading took too long');
 seen.timeoutHasRetry = await card().locator('button:has-text("Try again")').count();
+// The limit can also run out while someone works: the images stay, and the cover replaces the error card.
+failWith = { status: 402, body: { error: 'x', code: 'LIMIT_REACHED', ref: 'CC12-CD34' } };
+await card().locator('button:has-text("Try again")').click();
+await page.waitForSelector('.limit-cover');
+seen.limitWhileWorking = [await card().count(), await page.locator('.drop.has').count()];
+await page.screenshot({ path: `${shots}/panel-limit-images.png` });
+await page.click('.limit-cover button'); await page.waitForSelector('.limit-cover', { state: 'detached' });
+failWith = { status: 504, html: '' };
+await page.click('button:has-text("Read passport")'); await page.waitForSelector('text=Reading took too long');
 failWith = { status: 401, body: { error: 'x', code: 'SESSION_EXPIRED', ref: 'EE12-CD34' } };
 await card().locator('button:has-text("Try again")').click();
 await page.waitForSelector('form.login .error-card');

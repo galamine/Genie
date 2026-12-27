@@ -1,6 +1,7 @@
-import { and, eq, gte, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { db, schema } from '../lib/db.js';
 import { handle, HttpError, json, preflight, requireUser, safeDetail } from '../lib/http.js';
+import { limitReached } from '../lib/limits.js';
 import type { ExtractResponse } from '../lib/profile.js';
 import { readPassport, type PassportReading } from '../lib/read.js';
 import { classifyReadError, pageProblem } from '../lib/reading-errors.js';
@@ -17,12 +18,7 @@ export const POST = handle(async (req, ref) => {
   // Optional monthly cap per org
   if (user.orgId) {
     const [org] = await db().select().from(schema.orgs).where(eq(schema.orgs.id, user.orgId)).limit(1);
-    if (org?.monthlyCap != null) {
-      const monthStart = new Date(); monthStart.setUTCDate(1); monthStart.setUTCHours(0, 0, 0, 0);
-      const [row] = await db().select({ n: sql<number>`count(*)::int` }).from(schema.extractions)
-        .where(and(eq(schema.extractions.orgId, user.orgId), eq(schema.extractions.ok, true), gte(schema.extractions.createdAt, monthStart)));
-      if ((row?.n ?? 0) >= org.monthlyCap) throw new HttpError(402, 'LIMIT_REACHED');
-    }
+    if (org && await limitReached(org.id, org.monthlyCap)) throw new HttpError(402, 'LIMIT_REACHED');
   }
 
   const form = await req.formData().catch(() => null);

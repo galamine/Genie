@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { db, schema } from '../lib/db.js';
 import { handle, HttpError, json, preflight, readBody, requireUser } from '../lib/http.js';
+import { limitReached } from '../lib/limits.js';
 import { companyComplete, CompanySchema } from '../lib/profile.js';
 
 export const OPTIONS = preflight;
@@ -8,12 +9,13 @@ export const OPTIONS = preflight;
 const { orgs } = schema;
 const profile = { name: orgs.name, country: orgs.country, contactName: orgs.contactName, phone: orgs.phone, email: orgs.email, licenceNo: orgs.licenceNo, defaults: orgs.defaults };
 
-/** The signed-in person's own company. */
+/** The signed-in person's own company, and whether it can still read passports this month. */
 export const GET = handle(async (req) => {
   const user = await requireUser(req);
-  const [company] = user.orgId ? await db().select(profile).from(orgs).where(eq(orgs.id, user.orgId)).limit(1) : [];
-  if (!company) return json(req, { company: null, complete: true, canEdit: false });
-  return json(req, { company, complete: companyComplete(company), canEdit: user.role !== 'operator' });
+  const [row] = user.orgId ? await db().select({ ...profile, id: orgs.id, monthlyCap: orgs.monthlyCap }).from(orgs).where(eq(orgs.id, user.orgId)).limit(1) : [];
+  if (!row) return json(req, { company: null, complete: true, canEdit: false, limitReached: false });
+  const { id, monthlyCap, ...company } = row;
+  return json(req, { company, complete: companyComplete(company), canEdit: user.role !== 'operator', limitReached: await limitReached(id, monthlyCap) });
 });
 
 export const PUT = handle(async (req) => {

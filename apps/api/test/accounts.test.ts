@@ -15,6 +15,7 @@ const signup = await import('../api/auth/signup.js');
 const login = await import('../api/auth/login.js');
 const password = await import('../api/auth/password.js');
 const company = await import('../api/company.js');
+const extract = await import('../api/extract.js');
 const companies = await import('../api/admin/companies.js');
 const users = await import('../api/admin/users.js');
 const invites = await import('../api/admin/invites.js');
@@ -260,6 +261,22 @@ describe('dashboard and activity', () => {
     ]);
     const results = [{ field: 'familyName', outcome: 'not_found' as const }, { field: 'givenName', outcome: 'filled' as const }, { field: 'mother', outcome: 'skipped' as const }];
     await testDb.insert(schema.fillEvents).values(Array.from({ length: 5 }, () => ({ userId: adminId, portal: 'oman', step: '1', extensionVersion: '1', results })));
+  });
+
+  it('tells the panel when the monthly limit is reached, counting only successful reads', async () => {
+    const [u] = await testDb.insert(schema.users).values({ email: 'busy@example.com', passwordHash: 'x', orgId }).returning();
+    const token = await signToken(u.id);
+    const see = async (monthlyCap: number | null) => {
+      await testDb.update(schema.orgs).set({ monthlyCap }).where(eq(schema.orgs.id, orgId));
+      return (await call(company.GET, undefined, token, 'GET')).body;
+    };
+    expect((await see(4)).limitReached).toBe(false); // 3 good reads and 3 failed ones
+    expect((await see(null)).limitReached).toBe(false);
+    const full = await see(1);
+    expect(full.limitReached).toBe(true);
+    expect(full.company).not.toHaveProperty('monthlyCap');
+    const refused = await call(extract.POST, {}, token);
+    expect(refused).toMatchObject({ status: 402, body: { code: 'LIMIT_REACHED' } });
   });
 
   it('compares periods and fills in empty days', async () => {
