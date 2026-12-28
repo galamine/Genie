@@ -121,7 +121,7 @@ The server URL can also be changed in the panel (login screen → *Server*, or *
 3. Fix anything **flagged** (red). Check items marked **review** (yellow). Fill in the applicant's email and phone.
 4. On the portal, go to *Travel Document Details* and press **Fill travel document details**. Check each result line, then press Next on the portal yourself.
 5. On *Additional Details*, press **Fill additional details**.
-6. On *Required Documents*, check the sponsor letter Genie shows, tick the box, and press **Attach documents**. Genie attaches the passport's front page and the letter. **Add the applicant's photo yourself.** To replace a file that is already there, delete it in the portal first.
+6. On *Required Documents*, check the details Genie wrote on the sponsor letter (**View letter** opens a small preview), tick the box, and press **Attach documents**. Genie attaches the passport's front page and the letter. **Add the applicant's photo yourself.** To replace a file that is already there, delete it in the portal first.
 7. Press **New applicant** before the next passport. Applicant data also clears when the browser closes.
 
 If the page reloads during a fill, Genie stops and says so. Press Fill again: it overwrites, so it's safe.
