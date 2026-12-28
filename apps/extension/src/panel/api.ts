@@ -1,4 +1,4 @@
-import type { Company, ExtractResponse } from '@genie/profile';
+import type { Company, ExtractResponse, LetterTemplate } from '@genie/profile';
 import { fromResponse, GenieError } from './errors';
 import type { Auth, CompanyInfo } from './store';
 
@@ -26,6 +26,8 @@ export const checkInvite = (apiUrl: string, code: string) => call<{ company: str
 export const signup = (apiUrl: string, body: { code: string; name: string; email: string; password: string; company?: { name: string } }) => call<Auth>(apiUrl, '/api/auth/signup', sendJson('POST', body));
 export const changePassword = (apiUrl: string, token: string, current: string, next: string) => call<{ token: string }>(apiUrl, '/api/auth/password', sendJson('POST', { current, next }, token));
 export const company = (apiUrl: string, token: string) => call<CompanyInfo>(apiUrl, '/api/company', { token }).then((info) => ({ limitReached: false, ...info }));
+/** The company's sponsor letter, or null if it has none. */
+export const letter = (apiUrl: string, token: string) => call<{ letter?: LetterTemplate | null }>(apiUrl, '/api/company?letter=1', { token }).then((r) => r.letter ?? null);
 export const saveCompany = (apiUrl: string, token: string, body: Company) => call<CompanyInfo>(apiUrl, '/api/company', sendJson('PUT', body, token));
 
 export async function extract(apiUrl: string, token: string, front: string, last: string | null, portal: string) {

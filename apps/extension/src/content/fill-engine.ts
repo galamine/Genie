@@ -21,9 +21,9 @@ function fire(el: HTMLElement) {
   el.dispatchEvent(new Event('blur', { bubbles: true }));
 }
 
-/** A visible jQuery UI dialog (portal warning / notice) blocks filling. */
+/** A visible jQuery UI dialog (portal warning / notice) blocks filling. They are position: fixed, so offsetParent is always null. */
 export function visibleDialog(doc: Document = document): string | null {
-  const d = [...doc.querySelectorAll<HTMLElement>('.ui-dialog')].find((x) => x.style.display !== 'none' && x.offsetParent !== null);
+  const d = [...doc.querySelectorAll<HTMLElement>('.ui-dialog')].find((x) => x.getClientRects().length > 0);
   return d ? (d.querySelector('.ui-dialog-title')?.textContent?.trim() || 'Portal message') : null;
 }
 

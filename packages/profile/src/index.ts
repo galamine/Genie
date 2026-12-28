@@ -58,4 +58,5 @@ export const FIELD_LABELS: Record<ProfileKey, string> = {
 
 export { dateProblem, isoToDmy, dmyToIso, monthsBetween } from './dates.js';
 export { companyComplete, CompanySchema, NewCompanySchema, goodPassword, PASSWORD_MIN, SignupSchema, TripDefaultsSchema, type Company, type NewCompany, type CompanyDraft, type TripDefaults } from './company.js';
+export { LetterLayoutSchema, type LetterLayout, type LetterTemplate } from './letter.js';
 export { ERRORS, isErrorCode, type ErrorAction, type ErrorCode } from './errors.js';

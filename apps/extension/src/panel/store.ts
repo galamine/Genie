@@ -31,6 +31,7 @@ export interface Applicant {
   confirmed: string[];
   extra: { email: string; phone: string; phoneCode: string };
   fills?: Record<string, PageFill>;                          // by portal step key
+  letterOk?: string;                                         // the letterKey the operator approved
 }
 
 export const DEFAULT_SETTINGS: Settings = {

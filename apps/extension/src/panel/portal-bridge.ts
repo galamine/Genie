@@ -2,9 +2,8 @@
  * Panel ↔ portal tab. The fill loop runs HERE (not in the page), one field per message, so a portal
  * reload mid-fill just stops the loop with a clear message, and Fill can be re-run safely (it overwrites).
  */
-import type { FillRequest } from '../content/fill-engine';
 import type { ContentMessage } from '../content/portal';
-import type { FieldResult, FillSource, PortalAdapter, StepSpec } from '../portals/types';
+import type { FieldResult, PortalAdapter } from '../portals/types';
 
 export interface Detection { tabId: number; step: string | null; missing: string[]; dialog: string | null; onPortal: boolean }
 
@@ -37,21 +36,21 @@ export async function detect(adapter: PortalAdapter): Promise<Detection | null> 
 
 export const scan = (tabId: number) => send<unknown[]>(tabId, { type: 'genie:scan' });
 
+/** Sends one message per field or file, in order. */
 export async function runFill(
-  tabId: number, step: StepSpec, source: FillSource,
+  tabId: number, messages: ContentMessage[],
   onResult: (r: FieldResult) => void, shouldStop: () => boolean,
 ): Promise<'done' | 'stopped' | 'reloaded'> {
   let reloaded = false;
   const onUpdated = (id: number, info: { status?: string }) => { if (id === tabId && info.status === 'loading') reloaded = true; };
   chrome.tabs.onUpdated.addListener(onUpdated);
   try {
-    for (const f of step.fields) {
+    for (const msg of messages) {
       if (shouldStop()) return 'stopped';
       if (reloaded) return 'reloaded';
-      const req: FillRequest = { id: f.id, label: f.label, kind: f.kind, value: f.value(source), maxLength: f.maxLength, allowed: f.allowed };
       let res: FieldResult;
       try {
-        res = await chrome.tabs.sendMessage(tabId, { type: 'genie:fill', field: req } satisfies ContentMessage);
+        res = await chrome.tabs.sendMessage(tabId, msg);
         if (!res) throw new Error('no reply');
       } catch {
         return 'reloaded'; // frame went away (refresh / navigation)

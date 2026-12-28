@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Profile } from '@genie/profile';
 import { applyEdit, blockers, canConfirm, effectiveStatus, pageState, pageValues, startView, surnameChoice } from '../src/panel/logic';
+import { letterKey, letterValues } from '../src/panel/letter';
 import { omanEvisa } from '../src/portals/oman-evisa';
 import type { Applicant } from '../src/panel/store';
 
@@ -92,6 +93,20 @@ describe('read without the last page', () => {
     const a = applyEdit(front, 'maritalStatus', '', TODAY);
     expect(a.profile!.maritalStatus).toBeNull();
     expect(a.status.maritalStatus.status).toBe('flagged');
+  });
+});
+
+describe('sponsor letter', () => {
+  it('uses the passport details, with the nationality in Arabic', () => {
+    expect(letterValues(profile)).toEqual({ name: 'RAHUL KRISHNAN NAIR', nationality: 'الهند', passportNumber: 'Z4821937', dateOfBirth: '14-03-1990' });
+  });
+  it('says a repeated name once, and leaves an unknown country empty', () => {
+    expect(letterValues({ ...profile, givenNames: 'MEERA', surname: 'MEERA', nationality: 'PAK' })).toMatchObject({ name: 'MEERA', nationality: '' });
+  });
+  it('needs a new approval after any edit', () => {
+    const spot = { x: 0.8, y: 0.5 }, t = { image: 'data:', layout: { name: spot, nationality: spot, passportNumber: spot, dateOfBirth: spot, size: 0.015, left: 0.1 } };
+    expect(letterKey(t, letterValues(profile))).toBe(letterKey(t, letterValues({ ...profile, motherName: 'X' })));
+    expect(letterKey(t, letterValues(profile))).not.toBe(letterKey(t, letterValues({ ...profile, surname: 'NAYAR' })));
   });
 });
 

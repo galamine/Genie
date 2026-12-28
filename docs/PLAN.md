@@ -171,3 +171,10 @@ Concept **C: scan, then reveal**. A gold beam sweeps the operator's own photos w
 - After attaching, Genie checks that each file name appears in the portal's table. It never clicks Next.
 - The letter belongs to one company and is only sent to its signed-in users, never bundled in the extension or committed: it carries a signature and stamp. Galamane loads it with a script for now. It is served by the existing company endpoint (12-function limit).
 - Before going live: a clean scan without the CamScanner watermark, and a test on the live portal by screen share. The saved page does not include the portal's upload script.
+
+Built 2026-12-28, still to be proven on the live portal:
+- New table `org_letters`: run `db:push` before loading a letter. The panel asks for `/api/company?letter=1` only on the documents page.
+- Genie refuses to attach when the passport number shown on the portal page is not the applicant's, and never replaces a file that is already in a row.
+- An approval covers exactly one letter: any edit to the four details, or a new scan, needs a new look.
+- Arabic country names come from the portal's own nationality list. A country missing from it (for example Pakistan) has no filled letter: the operator adds it by hand.
+- Portal dialogs are `position: fixed`, which the old check could not see. Fixed for all steps.
