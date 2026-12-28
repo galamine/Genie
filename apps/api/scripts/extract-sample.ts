@@ -1,7 +1,7 @@
 /**
  * Manual extraction check against real scans kept OUTSIDE git (samples/ is git-ignored).
  *   npm run extract:sample -w @genie/api -- samples/front.jpg samples/last.jpg
- *   (any number of images; set SUMMARY=1 to print statuses only, without personal data)
+ *   (the last page is optional; set SUMMARY=1 to print statuses only, without personal data)
  * Needs GEMINI_API_KEY (and optionally GEMINI_MODEL) in apps/api/.env. No database is used.
  * Output contains personal data: it is printed to your terminal only.
  */
@@ -10,7 +10,7 @@ import { extname, resolve } from 'node:path';
 import { readPassport } from '../lib/read.js';
 
 const files = process.argv.slice(2);
-if (files.length < 2) { console.error('Usage: extract:sample <image> <image> [more images…]'); process.exit(1); }
+if (files.length < 1) { console.error('Usage: extract:sample <front> [last] [more images…]'); process.exit(1); }
 const mime = (p: string) => ({ '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' })[extname(p).toLowerCase()] ?? 'image/jpeg';
 const root = resolve(import.meta.dirname, '../../..');
 const load = (p: string) => ({ data: readFileSync(resolve(root, p)), mimeType: mime(p) });

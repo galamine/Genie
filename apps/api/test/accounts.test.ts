@@ -11,6 +11,10 @@ const testDb = drizzle(pg, { schema });
 vi.mock('../lib/db.js', () => ({ db: () => testDb, schema }));
 process.env.JWT_SECRET = 'test-secret-test-secret-test-secret';
 
+// Stands in for Gemini: records how many images it was given.
+const readImages = vi.fn();
+vi.mock('../lib/read.js', () => ({ readPassport: (images: unknown[]) => readImages(images) }));
+
 const signup = await import('../api/auth/signup.js');
 const login = await import('../api/auth/login.js');
 const password = await import('../api/auth/password.js');
@@ -277,6 +281,27 @@ describe('dashboard and activity', () => {
     expect(full.company).not.toHaveProperty('monthlyCap');
     const refused = await call(extract.POST, {}, token);
     expect(refused).toMatchObject({ status: 402, body: { code: 'LIMIT_REACHED' } });
+  });
+
+  it('reads a passport from the front page alone, but not from the last page alone', async () => {
+    const [u] = await testDb.insert(schema.users).values({ email: 'front@example.com', passwordHash: 'x' }).returning();
+    const token = await signToken(u.id);
+    const send = async (...names: string[]) => {
+      const form = new FormData();
+      for (const n of names) form.append(n, new File([n], `${n}.jpg`, { type: 'image/jpeg' }));
+      readImages.mockReset().mockImplementation(async (images: unknown[]) => ({
+        raw: { images: images.map((_, index) => ({ index, page_type: index ? 'last_page' : 'data_page' })), data_page: { passport_number: 'X1', mrz_line2: 'X' } },
+        verified: { profile: {}, status: {}, warnings: [], mrz: { present: true, checkDigitsValid: true } },
+        usage: { model: 'test', tokensIn: 1, tokensOut: 1 },
+      }));
+      const res = await extract.POST(new Request('http://test/?portal=test', { method: 'POST', body: form, headers: { authorization: `Bearer ${token}` } }));
+      return { status: res.status, body: (await res.json()) as any, images: readImages.mock.calls[0]?.[0].length };
+    };
+    expect(await send('front')).toMatchObject({ status: 200, images: 1, body: { pages: { front: 'data_page', last: 'none' } } });
+    expect(await send('front', 'last')).toMatchObject({ status: 200, images: 2, body: { pages: { last: 'last_page' } } });
+    expect(await send('last')).toMatchObject({ status: 400, body: { code: 'BAD_REQUEST' }, images: undefined });
+    await testDb.delete(schema.extractions).where(eq(schema.extractions.userId, u.id)); // later tests count reads
+    await testDb.delete(schema.users).where(eq(schema.users.id, u.id));
   });
 
   it('compares periods and fills in empty days', async () => {

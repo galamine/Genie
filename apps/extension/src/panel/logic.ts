@@ -67,7 +67,7 @@ export function applyEdit(a: Applicant, key: ProfileKey, input: string, today = 
       return { ...a, profile, status, confirmed: a.confirmed.filter((k) => k !== key) };
     }
   } else if (key === 'maritalStatus') {
-    profile.maritalStatus = raw === 'Married' ? 'Married' : 'Single';
+    profile.maritalStatus = raw === 'Married' || raw === 'Single' ? raw : null;
   } else if (key === 'sex') {
     profile.sex = (['M', 'F', 'X'].includes(raw.toUpperCase()) ? raw.toUpperCase() : null) as 'M' | 'F' | 'X' | null;
   } else if (['nationality', 'issuingCountry', 'countryOfBirth'].includes(key)) {
@@ -77,7 +77,7 @@ export function applyEdit(a: Applicant, key: ProfileKey, input: string, today = 
     (profile as Record<string, unknown>)[key] = raw === '' ? null : raw.toUpperCase().replace(/\s+/g, ' ');
   }
   const empty = (profile as Record<string, unknown>)[key] == null;
-  const required = ['surname', 'givenNames', 'passportNumber', 'dateOfBirth', 'dateOfExpiry', 'dateOfIssue', 'placeOfBirth', 'placeOfIssue', 'motherName', 'nationality', 'issuingCountry', 'passportType', 'countryOfBirth', 'sex'];
+  const required = ['surname', 'givenNames', 'passportNumber', 'dateOfBirth', 'dateOfExpiry', 'dateOfIssue', 'placeOfBirth', 'placeOfIssue', 'motherName', 'nationality', 'issuingCountry', 'passportType', 'countryOfBirth', 'sex', 'maritalStatus'];
   status[key] = empty && required.includes(key) && key !== 'surname'
     ? { status: 'flagged', reason: 'Required: type it in' }
     : { status: 'ok', reason: 'Edited by operator' };

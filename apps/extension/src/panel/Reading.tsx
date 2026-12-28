@@ -16,7 +16,7 @@ export function Reading({ images }: { images: { front: string | null; last: stri
   useEffect(() => { const t = setTimeout(() => setSlow(true), SLOW_MS); return () => clearTimeout(t); }, []);
   return (
     <section class="reading">
-      <div class="scan" aria-hidden="true">
+      <div class={`scan ${images.last ? '' : 'one'}`} aria-hidden="true">
         {[images.front, images.last].map((src) => src && <img src={src} alt="" />)}
         <span class="beam" />
       </div>
@@ -24,7 +24,7 @@ export function Reading({ images }: { images: { front: string | null; last: stri
         <span class="pulse"><SparkGlyph size={20} /></span>
         <div>
           <div class="reading-title">Reading your passport</div>
-          <div class="reading-sub">{slow ? 'Still working. This can take up to a minute.' : 'Genie is looking at both pages.'}</div>
+          <div class="reading-sub">{slow ? 'Still working. This can take up to a minute.' : images.last ? 'Genie is looking at both pages.' : 'Genie is looking at the front page.'}</div>
         </div>
       </div>
     </section>

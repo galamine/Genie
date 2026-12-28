@@ -76,6 +76,25 @@ describe('empty fields cannot be confirmed', () => {
   });
 });
 
+describe('read without the last page', () => {
+  const missing = { status: 'flagged' as const, reason: 'Not found' };
+  const front = applicant({ profile: { ...profile, motherName: null, maritalStatus: null }, status: { motherName: missing, maritalStatus: missing } });
+  it('blocks filling until the mother name is typed and the marital status is chosen', () => {
+    expect(blocked(front)).toHaveLength(2);
+    expect(canConfirm(front, 'maritalStatus')).toBe(false);
+    const named = applyEdit(front, 'motherName', 'latha nair', TODAY);
+    expect(blocked(named)).toHaveLength(1);
+    const done = applyEdit(named, 'maritalStatus', 'Single', TODAY);
+    expect(done.profile).toMatchObject({ motherName: 'LATHA NAIR', maritalStatus: 'Single' });
+    expect(blocked(done)).toEqual([]);
+  });
+  it('never turns an unanswered marital status into Single', () => {
+    const a = applyEdit(front, 'maritalStatus', '', TODAY);
+    expect(a.profile!.maritalStatus).toBeNull();
+    expect(a.status.maritalStatus.status).toBe('flagged');
+  });
+});
+
 describe('empty surname choices', () => {
   const single = applicant({
     profile: { ...profile, surname: null, givenNames: 'MEERA LAKSHMI' },

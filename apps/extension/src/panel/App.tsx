@@ -146,7 +146,7 @@ export function App() {
     } catch (e) { setError(toGenieError(e)); }
   };
   const doExtract = async () => {
-    if (!a.images.front || !a.images.last) return;
+    if (!a.images.front) return; // the last page is optional
     if (a.images.front === a.images.last) { setError(new GenieError('SAME_IMAGE')); return; }
     const read = ++readRef.current;
     setBusy(true); setError(null);
@@ -227,7 +227,7 @@ export function App() {
 
       <main class="scroll" ref={mainRef} hidden={covered}>
         {updateRequired && <Banner kind="bad">This Genie version is out of date. Update to v{updateRequired} or newer before filling.</Banner>}
-        {error && <ErrorCard error={error} onClose={() => setError(null)} onRetry={!a.result && !limited && a.images.front && a.images.last && !busy ? doExtract : undefined} />}
+        {error && <ErrorCard error={error} onClose={() => setError(null)} onRetry={!a.result && !limited && a.images.front && !busy ? doExtract : undefined} />}
         {incomplete && !reading && <Banner kind="warn">Your company profile is not complete. <button class="link" onClick={() => setSetup('open')}>Complete it</button></Banner>}
         {busy && <Reading images={a.images} />}
         {!reading && <section class="hero">
@@ -249,7 +249,7 @@ export function App() {
             <>
               <span class="label">New applicant</span>
               <div class="name">Add a passport</div>
-              <div class="num" style={{ fontFamily: 'var(--font)', letterSpacing: 0 }}>Front page and last page. Genie reads and checks them.</div>
+              <div class="num" style={{ fontFamily: 'var(--font)', letterSpacing: 0 }}>Add the front page. The last page is optional.</div>
             </>
           )}
         </section>}
@@ -261,15 +261,17 @@ export function App() {
             {limited && <LimitCover onCheck={reloadOrg} />}
             <div class="limit-under" inert={limited}>
             <div class="section-head"><span class="section-title">Passport pages</span>
-              {a.images.front && a.images.last && <button class="link" onClick={() => update({ ...a, images: { front: a.images.last, last: a.images.front } })}><span class="row" style={{ gap: '4px' }}><Icon name="swap" size={13} />Swap</span></button>}
+              {a.images.last && <button class="link" onClick={() => { setError(null); update({ ...a, images: { ...a.images, last: null } }); }}>Remove last page</button>}
+              {a.images.last && <button class="link" onClick={() => update({ ...a, images: { front: a.images.last, last: a.images.front } })}><span class="row" style={{ gap: '4px' }}><Icon name="swap" size={13} />Swap</span></button>}
             </div>
             <div class="drops">
               <Drop label="Front page" hint="Photo + MRZ lines" src={a.images.front} onFile={(f) => setImage('front', f)} />
-              <Drop label="Last page" hint="Parents + address" src={a.images.last} onFile={(f) => setImage('last', f)} />
+              <Drop label="Last page" hint="Optional: parents + address" src={a.images.last} onFile={(f) => setImage('last', f)} />
             </div>
-            <button class="btn btn-primary btn-block" style={{ marginTop: '12px' }} disabled={!a.images.front || !a.images.last} onClick={doExtract}>
+            <button class="btn btn-primary btn-block" style={{ marginTop: '12px' }} disabled={!a.images.front} onClick={doExtract}>
               <span class="spark"><SparkGlyph /></span>Read passport
             </button>
+            {a.images.front && !a.images.last && <p class="tiny" style={{ textAlign: 'center', margin: '8px 0 0' }}>Without the last page, you type the mother's name and choose the marital status.</p>}
             <p class="tiny" style={{ textAlign: 'center', margin: '8px 0 0' }}>JPG, PNG or WebP · drop, browse or paste</p>
             </div>
           </section>
@@ -277,7 +279,7 @@ export function App() {
           <section class="section">
             <div class="section-head"><span class="section-title">Passport pages</span></div>
             <div class="drops">
-              {([['front', 'Front page'], ['last', 'Last page']] as const).map(([k, label]) => <div class="drop has" style={{ cursor: 'default' }}><img src={a.images[k]!} alt={label} /><span class="tag chip chip-dark"><Icon name="check" size={11} />{label}</span></div>)}
+              {([['front', 'Front page'], ['last', 'Last page']] as const).map(([k, label]) => a.images[k] && <div class="drop has" style={{ cursor: 'default' }}><img src={a.images[k]!} alt={label} /><span class="tag chip chip-dark"><Icon name="check" size={11} />{label}</span></div>)}
             </div>
           </section>
         ))}
@@ -456,7 +458,7 @@ const placeholderOf = (k: ProfileKey) => (/^date/.test(k) ? 'DD-MM-YYYY' : COUNT
 function Editor({ k, a, update }: { k: ProfileKey; a: Applicant; update: (x: Applicant) => void }) {
   const shown = valueOf(a, k);
   const label = FIELD_LABELS[k];
-  if (k === 'maritalStatus') return <select aria-label={label} value={shown || 'Single'} onChange={(e) => update(applyEdit(a, k, e.currentTarget.value))}><option>Single</option><option>Married</option></select>;
+  if (k === 'maritalStatus') return <select aria-label={label} value={shown} onChange={(e) => update(applyEdit(a, k, e.currentTarget.value))}>{!shown && <option value="">Choose…</option>}<option>Single</option><option>Married</option></select>;
   if (k === 'sex') return <select aria-label={label} value={shown} onChange={(e) => update(applyEdit(a, k, e.currentTarget.value))}><option value="">—</option><option value="M">Male</option><option value="F">Female</option><option value="X">X</option></select>;
   return <input aria-label={label} value={shown} placeholder={placeholderOf(k)} onChange={(e) => update(applyEdit(a, k, e.currentTarget.value))} />;
 }

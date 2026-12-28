@@ -162,8 +162,12 @@ export function verify(raw: RawExtraction, today = new Date()): VerifyResult {
   pageOnly('spouseName', 'Last page only', false);
   pageOnly('address', 'Last page only', false);
   status.countryOfBirth = profile.countryOfBirth ? r('Inferred from place of birth') : f('Not found: choose it');
-  profile.maritalStatus = profile.spouseName ? 'Married' : 'Single';
-  status.maritalStatus = r(profile.spouseName ? 'Spouse name on last page' : 'No spouse name on last page');
+  // An empty spouse line means Single only if the page that has the line was seen.
+  const types = raw.images.map((i) => i.page_type);
+  const sawLastPage = types.includes('last_page') || !!(profile.motherName || profile.fatherName || profile.spouseName);
+  profile.maritalStatus = profile.spouseName ? 'Married' : sawLastPage ? 'Single' : null;
+  status.maritalStatus = !sawLastPage ? f('No last page: choose it')
+    : r(profile.spouseName ? 'Spouse name on last page' : 'No spouse name on last page');
 
   // ---- sanity rules (override earlier status) ----
   for (const key of ['dateOfBirth', 'dateOfIssue', 'dateOfExpiry'] as const) {
@@ -172,9 +176,8 @@ export function verify(raw: RawExtraction, today = new Date()): VerifyResult {
   }
 
   // ---- page classification ----
-  const types = raw.images.map((i) => i.page_type);
   if (!types.includes('data_page')) warnings.push('No passport data page found in the uploaded images.');
-  if (!types.includes('last_page')) warnings.push("The passport's last page (parents / address) was not found: mother's name must be typed in.");
+  if (!sawLastPage) warnings.push("No last page (parents / address): type the mother's name and choose the marital status.");
 
   return { profile, status, warnings, mrz: { present: mrzPresent, checkDigitsValid: allDigitsValid } };
 }
