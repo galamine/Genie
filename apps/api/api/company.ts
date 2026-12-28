@@ -12,6 +12,12 @@ const profile = { name: orgs.name, country: orgs.country, contactName: orgs.cont
 /** The signed-in person's own company, and whether it can still read passports this month. */
 export const GET = handle(async (req) => {
   const user = await requireUser(req);
+  // The sponsor letter is large, so it is only sent when asked for. It shares this file because of the 12-function limit.
+  if (new URL(req.url).searchParams.has('letter')) {
+    const { orgLetters } = schema;
+    const [letter] = user.orgId ? await db().select({ image: orgLetters.image, layout: orgLetters.layout }).from(orgLetters).where(eq(orgLetters.orgId, user.orgId)).limit(1) : [];
+    return json(req, { letter: letter ?? null });
+  }
   const [row] = user.orgId ? await db().select({ ...profile, id: orgs.id, monthlyCap: orgs.monthlyCap }).from(orgs).where(eq(orgs.id, user.orgId)).limit(1) : [];
   if (!row) return json(req, { company: null, complete: true, canEdit: false, limitReached: false });
   const { id, monthlyCap, ...company } = row;

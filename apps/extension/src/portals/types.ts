@@ -26,7 +26,16 @@ export interface FieldSpec {
   allowed?: string;
 }
 
-export interface StepSpec { key: string; title: string; detectIds: string[]; fields: FieldSpec[] }
+/** A document row the panel can attach a file to. */
+export interface DocSpec {
+  id: string;               // id of the row's file input
+  label: string;
+  source: 'passport' | 'letter';
+  /** The details the file depends on, to notice later edits. */
+  value: (s: FillSource) => string;
+}
+
+export interface StepSpec { key: string; title: string; detectIds: string[]; fields: FieldSpec[]; docs?: DocSpec[] }
 
 export interface PortalAdapter {
   id: string;

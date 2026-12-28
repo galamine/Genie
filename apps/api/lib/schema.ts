@@ -1,5 +1,5 @@
 import { boolean, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
-import type { TripDefaults } from './profile.js';
+import type { LetterLayout, TripDefaults } from './profile.js';
 
 export const roleEnum = pgEnum('role', ['genie_admin', 'org_admin', 'operator']);
 
@@ -18,6 +18,15 @@ export const orgs = pgTable('orgs', {
   licenceNo: text('licence_no'),
   defaults: jsonb('defaults').$type<TripDefaults>(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** A company's signed sponsor letter. Its own table, so the image is only read when a letter is asked for. */
+export const orgLetters = pgTable('org_letters', {
+  orgId: uuid('org_id').primaryKey().references(() => orgs.id),
+  /** Data URL. Carries a signature and stamp: only ever sent to that company's signed-in people. */
+  image: text('image').notNull(),
+  layout: jsonb('layout').$type<LetterLayout>().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const users = pgTable('users', {

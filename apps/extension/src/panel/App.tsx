@@ -1,6 +1,7 @@
-import { ERRORS, FIELD_LABELS, isoToDmy, PROFILE_KEYS, type ProfileKey } from '@genie/profile';
+import { ERRORS, FIELD_LABELS, isoToDmy, PROFILE_KEYS, type LetterTemplate, type ProfileKey } from '@genie/profile';
 import type { ComponentChildren } from 'preact';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import type { ContentMessage } from '../content/portal';
 import { omanEvisa } from '../portals/oman-evisa';
 import type { FieldResult, FillSource } from '../portals/types';
 import * as api from './api';
@@ -9,6 +10,7 @@ import { GenieError, toGenieError } from './errors';
 import { Icon, SparkGlyph, Wordmark } from './icons';
 import { compressImage } from './image';
 import { applyEdit, blockers, canConfirm, contactReady, effectiveStatus, pageState, pageValues, startView, surnameChoice, type PageState, type UiStatus, type View } from './logic';
+import { letterKey, letterValues, renderLetter } from './letter';
 import { Login } from './Login';
 import { PasswordCard } from './Password';
 import { detect, runFill, scan, type Detection } from './portal-bridge';
@@ -60,6 +62,10 @@ export function App() {
   const [setup, setSetup] = useState<'auto' | 'open' | 'later'>('auto'); // the company form: 'auto' shows it unless an applicant is in progress
   const [orgPending, setOrgPending] = useState(false); // just signed in: wait for the company, so the first screen does not switch
   const [ask, setAsk] = useState<Confirmation | null>(null);
+  const [letter, setLetter] = useState<{ token: string; state: 'loading' | 'failed' | 'ready'; template: LetterTemplate | null } | null>(null);
+  const [letterImage, setLetterImage] = useState<{ key: string; url: string | null } | null>(null); // url null = could not be drawn
+  // On Fill, bring the card of the portal page that is open into view: the letter to check is in it.
+  useEffect(() => { if (view === 2) mainRef.current?.querySelector('.page-card.here')?.scrollIntoView({ block: 'start' }); }, [view, det?.step, letterImage?.key]);
   const stopRef = useRef(false);
   const fillRef = useRef(0); // same for a fill that ends after logout or a new applicant
   const readRef = useRef(0); // logging out bumps this, so a reply that arrives later is dropped
@@ -105,6 +111,26 @@ export function App() {
     return () => { clearInterval(t); chrome.tabs.onActivated.removeListener(onAct); chrome.tabs.onUpdated.removeListener(onAct); };
   }, []);
 
+  // The sponsor letter is loaded when the documents page is open, and kept in memory only.
+  const onDocs = !!adapter.steps.find((s) => s.key === det?.step)?.docs;
+  const loadLetter = async () => {
+    if (!auth || !settings) return;
+    const { token } = auth, put = (state: 'loading' | 'failed' | 'ready', template: LetterTemplate | null = null) => tokenRef.current === token && setLetter({ token, state, template });
+    put('loading');
+    await api.letter(settings.apiUrl, token).then((t) => put('ready', t), () => put('failed'));
+  };
+  useEffect(() => { if (onDocs && auth && letter?.token !== auth.token) loadLetter(); }, [onDocs, auth?.token, letter?.token]);
+  const template = letter && letter.token === auth?.token ? letter.template : null;
+  const letterFor = template && a.profile ? letterValues(a.profile) : null;
+  const letterGaps = letterFor ? (Object.keys(letterFor) as (keyof typeof letterFor)[]).filter((k) => !letterFor[k]) : [];
+  const wantedLetter = template && letterFor && !letterGaps.length ? letterKey(template, letterFor) : null;
+  useEffect(() => {
+    if (!wantedLetter || !template || !letterFor) { setLetterImage(null); return; }
+    let current = true;
+    renderLetter(template, letterFor).then((url) => current && setLetterImage({ key: wantedLetter, url }), () => current && setLetterImage({ key: wantedLetter, url: null }));
+    return () => { current = false; };
+  }, [wantedLetter]);
+
   if (!ready || !settings) return null;
   if (!auth) return <Login notice={error} settings={settings} onSettings={(s) => { setSettings(s); saveSettings(s); }} onLogin={(x) => { setError(null); setOrg(null); setOrgPending(true); setSetup('auto'); setShowSettings(false); setAuth(x); saveAuth(x); }} />;
 
@@ -134,7 +160,7 @@ export function App() {
   };
   const reupload = () => setAsk({
     title: 'Read the passport again?', confirm: 'Start over', danger: true, body: 'The details and your edits will be replaced. The images are kept.',
-    run: () => { dropFill(); update({ ...a, result: null, profile: null, status: {}, confirmed: [], fills: undefined }); setView(0); },
+    run: () => { dropFill(); update({ ...a, result: null, profile: null, status: {}, confirmed: [], fills: undefined, letterOk: undefined }); setView(0); },
   });
   const setImage = async (k: 'front' | 'last', file: Blob | undefined) => {
     if (!file) return;
@@ -153,7 +179,7 @@ export function App() {
     try {
       const r = await api.extract(settings.apiUrl, auth.token, a.images.front, a.images.last, adapter.id);
       if (read !== readRef.current) return;
-      update({ ...a, extra: a.extra.phone ? a.extra : { ...a.extra, phoneCode: tripDefaults(settings, org).phoneCode }, result: r, profile: r.profile, status: r.status, confirmed: [], fills: undefined });
+      update({ ...a, extra: a.extra.phone ? a.extra : { ...a.extra, phoneCode: tripDefaults(settings, org).phoneCode }, result: r, profile: r.profile, status: r.status, confirmed: [], fills: undefined, letterOk: undefined });
       setRevealing(true);
       reloadOrg().catch(() => {}); // this read may have been the last one of the month
     } catch (e) {
@@ -168,12 +194,34 @@ export function App() {
   const step = adapter.steps.find((s) => s.key === det?.step) ?? null;
   const stepBlockers = blockers(a, step, source);
 
+  // The letter shown must be the one for these details, and the operator must have approved exactly that one.
+  const letterUrl = letterImage?.key === wantedLetter ? letterImage?.url ?? null : null;
+  const letterApproved = !!wantedLetter && a.letterOk === wantedLetter && !!letterUrl;
+  const letterState: LetterState = letter?.state === 'failed' ? 'failed' : letter?.state !== 'ready' ? 'loading'
+    : !template ? 'none' : letterGaps.length || (letterImage?.key === wantedLetter && !letterImage?.url) ? 'unusable' : !letterUrl ? 'loading' : 'ready';
+  const docsWait = !!step?.docs && (letterState === 'loading' || (letterState === 'ready' && !letterApproved));
+
+  const messagesFor = (): ContentMessage[] => {
+    if (!step?.docs) return step!.fields.map((f) => ({ type: 'genie:fill', field: { id: f.id, label: f.label, kind: f.kind, value: f.value(source!), maxLength: f.maxLength, allowed: f.allowed } }));
+    const passportNumber = a.profile!.passportNumber ?? '';
+    // Letters and digits only, under 35 characters: the portal's rule for file names.
+    const nameOf = (what: string) => `${what}${passportNumber.replace(/[^A-Za-z0-9]/g, '').slice(0, 12)}.jpg`;
+    // The operator may have put the pages in each other's place; the reading says which one is the photo page.
+    const photoPage = a.result?.pages.last === 'data_page' && a.result.pages.front !== 'data_page' ? a.images.last : a.images.front;
+    return step.docs.flatMap((d): ContentMessage[] => {
+      const dataUrl = d.source === 'passport' ? photoPage : letterApproved ? letterUrl : null;
+      return dataUrl ? [{ type: 'genie:attach', file: { id: d.id, label: d.label, name: nameOf(d.source === 'passport' ? 'passport' : 'sponsorletter'), dataUrl, passportNumber } }] : [];
+    });
+  };
+
   const doFill = async () => {
-    if (!det || !step || !source) return;
+    if (!det || !step || !source || docsWait) return;
     stopRef.current = false;
     const run = ++fillRef.current, values = pageValues(step, source), items: FieldResult[] = [];
     setLive({ step: step.key, items: [] });
-    const end = await runFill(det.tabId, step, source, (r) => { items.push(r); if (run === fillRef.current) setLive({ step: step.key, items: [...items] }); }, () => stopRef.current);
+    const end = await runFill(det.tabId, messagesFor(), (r) => { items.push(r); if (run === fillRef.current) setLive({ step: step.key, items: [...items] }); }, () => stopRef.current);
+    // A document Genie had no file for is listed too, so the page never looks finished without it.
+    if (end === 'done') for (const d of step.docs ?? []) if (!items.some((i) => i.id === d.id)) items.push({ id: d.id, label: d.label, outcome: 'skipped', detail: 'not attached: add it in the portal yourself' });
     if (run === fillRef.current) {
       setA((cur) => { const next = { ...cur, fills: { ...cur.fills, [step.key]: { items, end, values } } }; saveApplicant(next); return next; });
       setLive(null);
@@ -342,8 +390,10 @@ export function App() {
 
         {!reading && view === 2 && a.profile && (
           <section class="section">
-            {pages.map((p) => <PageCard title={p.spec.title} total={p.spec.fields.length} here={p.here} state={p.state} fill={live?.step === p.spec.key ? { items: live.items } : p.fill} running={live?.step === p.spec.key} />)}
-            <p class="tiny" style={{ margin: '10px 6px 0' }}>Upload the passport and complete the other portal pages by hand.</p>
+            {pages.map((p) => <PageCard title={p.spec.title} docs={!!p.spec.docs} total={p.spec.docs?.length ?? p.spec.fields.length} here={p.here} state={p.state} fill={live?.step === p.spec.key ? { items: live.items } : p.fill} running={live?.step === p.spec.key}>
+              {p.spec.docs && p.here && <LetterPreview state={letterState} url={letterUrl} approved={letterApproved} gaps={letterGaps.map((k) => FIELD_LABELS[k === 'name' ? 'givenNames' : k])} onRetry={loadLetter} onApprove={(ok) => update({ ...a, letterOk: ok ? wantedLetter! : undefined })} />}
+            </PageCard>)}
+            <p class="tiny" style={{ margin: '10px 6px 0' }}>Complete the other portal pages by hand.</p>
           </section>
         )}
       </main>
@@ -360,19 +410,19 @@ export function App() {
           {view === 2 && (!det?.onPortal ? (
             <div class="empty"><span class="ic"><Icon name="globe" /></span><span>Open the <b>Oman eVisa portal</b> in this window. Genie fills the page you're on.</span></div>
           ) : !step ? (
-            <div class="empty"><span class="ic"><Icon name="scan" /></span><span>Nothing to fill on this page. Go to <b>Travel Document Details</b> or <b>Additional Details</b>.</span></div>
+            <div class="empty"><span class="ic"><Icon name="scan" /></span><span>Nothing to fill on this page. Go to <b>Travel Document Details</b>, <b>Additional Details</b> or <b>Required Documents</b>.</span></div>
           ) : (
             <>
               {det.missing.length > 0 && <Banner kind="warn">Genie may be outdated for this page: {det.missing.length} expected field(s) are missing.</Banner>}
               {det.dialog && <Banner kind="warn">The portal is showing a message (“{det.dialog}”). Close it first.</Banner>}
               {stepBlockers.length > 0 && <div class="blockers"><b>Fix before filling</b>{stepBlockers.map((b) => <div>· {b}</div>)}<button class="link" onClick={() => setView(1)}>Go to Check</button></div>}
               <div class="row">
-                <button class="btn btn-primary btn-block" disabled={filling || stepBlockers.length > 0 || !!updateRequired || !!det.dialog} onClick={doFill}>
-                  <span class="spark"><SparkGlyph /></span>{filling ? 'Filling…' : `Fill ${step.title.toLowerCase()}`}
+                <button class="btn btn-primary btn-block" disabled={filling || docsWait || stepBlockers.length > 0 || !!updateRequired || !!det.dialog} onClick={doFill}>
+                  <span class="spark"><SparkGlyph /></span>{step.docs ? (filling ? 'Attaching…' : letterState === 'ready' && !letterApproved ? 'Check the letter first' : 'Attach documents') : filling ? 'Filling…' : `Fill ${step.title.toLowerCase()}`}
                 </button>
                 {filling && <button class="btn btn-light" onClick={() => { stopRef.current = true; }}><Icon name="stop" size={14} />Stop</button>}
               </div>
-              <p class="tiny hint">Genie never presses Next. Check the page, then continue yourself.</p>
+              <p class="tiny hint">{step.docs ? 'Add the applicant’s photo in the portal yourself. Genie never presses Next.' : 'Genie never presses Next. Check the page, then continue yourself.'}</p>
             </>
           ))}
         </footer>
@@ -400,23 +450,46 @@ const PAGE_CHIP: Record<PageState, [string, string]> = {
   todo: ['', 'Not filled yet'], filled: ['chip-ok', 'Filled'], problems: ['chip-bad', 'Check this'], changed: ['chip-warn', 'Details changed'],
 };
 
+type LetterState = 'loading' | 'failed' | 'none' | 'unusable' | 'ready';
+
+/** The filled sponsor letter. It is signed by the company, so nothing is attached until someone has looked at it. */
+function LetterPreview({ state, url, approved, gaps, onApprove, onRetry }: { state: LetterState; url: string | null; approved: boolean; gaps: string[]; onApprove: (ok: boolean) => void; onRetry: () => void }) {
+  return (
+    <div class="letter">
+      <b>Sponsor letter</b>
+      {state === 'loading' && <p class="tiny" role="status">Preparing the letter…</p>}
+      {state === 'failed' && <p class="tiny">The letter could not be loaded. <button type="button" class="link" onClick={onRetry}>Try again</button>, or add it in the portal yourself.</p>}
+      {state === 'none' && <p class="tiny">Your company has no letter in Genie. Add it in the portal yourself.</p>}
+      {state === 'unusable' && <p class="tiny">Genie cannot fill the letter{gaps.length > 0 && ` (${gaps.join(', ').toLowerCase()})`}. Add it in the portal yourself.</p>}
+      {state === 'ready' && url && (
+        <>
+          <img src={url} alt="Sponsor letter with this applicant's details" />
+          <label class="approve"><input type="checkbox" checked={approved} onChange={(e) => onApprove(e.currentTarget.checked)} />I checked the name, nationality, passport number and date of birth</label>
+        </>
+      )}
+    </div>
+  );
+}
+
 /** One portal page: where the operator is, how far it got, and its results. */
-function PageCard({ title, total, here, state, fill, running }: { title: string; total: number; here: boolean; state: PageState; fill?: { items: FieldResult[]; end?: string }; running: boolean }) {
-  const [cls, word] = running ? ['chip-info', 'Filling…'] : PAGE_CHIP[state];
+function PageCard({ title, docs, total, here, state, fill, running, children }: { children?: ComponentChildren; docs: boolean; title: string; total: number; here: boolean; state: PageState; fill?: { items: FieldResult[]; end?: string }; running: boolean }) {
+  const [cls, usual] = running ? ['chip-info', 'Filling…'] : PAGE_CHIP[state];
+  const word = docs ? ({ 'Filling…': 'Attaching…', 'Not filled yet': 'Not attached yet', Filled: 'Attached' }[usual] ?? usual) : usual;
   const filled = fill?.items.filter((i) => i.outcome === 'filled').length ?? 0;
   return (
     <div class={`page-card ${here ? 'here' : ''}`}>
       <div class="row"><b class="grow">{title}</b><span class={`chip ${cls}`}>{word}</span></div>
       {here && <div class="tiny">Open in the portal now</div>}
       <div class="meter" role="progressbar" aria-label={title} aria-valuemin={0} aria-valuemax={total} aria-valuenow={filled}><span style={{ width: `${(filled / total) * 100}%` }} /></div>
-      {state === 'changed' && !running && <p class="tiny" style={{ margin: '8px 0 0' }}>You edited details after this page was filled. Fill it again.</p>}
-      {fill && fill.items.length > 0 ? <FillResults results={fill} running={running} /> : <div class="tiny" style={{ marginTop: '8px' }}>{total} fields</div>}
+      {state === 'changed' && !running && <p class="tiny" style={{ margin: '8px 0 0' }}>{docs ? 'You edited details after these files were attached. Delete them in the portal, then attach again.' : 'You edited details after this page was filled. Fill it again.'}</p>}
+      {children}
+      {fill && fill.items.length > 0 ? <FillResults results={fill} running={running} docs={docs} /> : <div class="tiny" style={{ marginTop: '8px' }}>{total} {docs ? 'documents' : 'fields'}</div>}
     </div>
   );
 }
 
 /** One line when all is well. Fields that were not filled are always visible; the full list opens on click. */
-function FillResults({ results, running }: { results: { items: FieldResult[]; end?: string }; running: boolean }) {
+function FillResults({ results, running, docs }: { docs: boolean; results: { items: FieldResult[]; end?: string }; running: boolean }) {
   const { items, end } = results;
   const missed = items.filter((r) => r.outcome !== 'filled');
   const filled = items.length - missed.length;
@@ -434,14 +507,14 @@ function FillResults({ results, running }: { results: { items: FieldResult[]; en
   );
   return (
     <div class="fill-results">
-      {end === 'reloaded' && <Banner kind="warn">The page reloaded, so filling stopped. Press Fill again: it is safe.</Banner>}
-      {end === 'stopped' && <Banner kind="warn">Filling stopped. Press Fill to start again.</Banner>}
+      {end === 'reloaded' && <Banner kind="warn">The page reloaded, so Genie stopped. Press the button again: it is safe.</Banner>}
+      {end === 'stopped' && <Banner kind="warn">Stopped. Press the button to start again.</Banner>}
       {missed.length > 0 && !running && rows(missed)}
       <details>
         <summary>
           <span class={`dot ${running ? 'skip' : missed.length || end !== 'done' ? 'bad' : 'gold'}`}>{missed.length === 0 && end === 'done' ? <SparkGlyph size={11} /> : <Icon name={running ? 'minus' : 'alert'} size={11} stroke-width="3" />}</span>
-          <b aria-live="polite">{running ? `Filling… ${filled} done` : `${filled} of ${items.length} filled`}</b>
-          <span class="grow" /><span class="tiny">All fields</span><Icon name="chevron" size={14} />
+          <b aria-live="polite">{running ? `${docs ? 'Attaching' : 'Filling'}… ${filled} done` : `${filled} of ${items.length} ${docs ? 'attached' : 'filled'}`}</b>
+          <span class="grow" /><span class="tiny">{docs ? 'All files' : 'All fields'}</span><Icon name="chevron" size={14} />
         </summary>
         {rows(items)}
       </details>

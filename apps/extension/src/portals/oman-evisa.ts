@@ -47,6 +47,14 @@ export const omanEvisa: PortalAdapter = {
         { id: 'applicantCurrentResidenceCountry', label: 'Current Residence Country', kind: 'country-json', value: (s) => s.defaults.residence },
       ],
     },
+    {
+      // The applicant's photo is also required here. The operator adds it (agreed 2026-12-28).
+      key: '3', title: 'Required Documents', detectIds: ['attachformid', 'requireddocs'], fields: [],
+      docs: [
+        { id: 'doc_BB8FA3FE-286B-4253-AD7C-090F9B271A02', label: 'Passport copy', source: 'passport', value: (s) => s.profile.passportNumber ?? '' },
+        { id: 'doc_BB8FA3FE-286B-4253-AD7C-090F9B271A15', label: 'Sponsor letter', source: 'letter', value: (s) => [s.profile.givenNames, s.profile.surname, s.profile.nationality, s.profile.passportNumber, s.profile.dateOfBirth].join('|') },
+      ],
+    },
   ],
 };
 

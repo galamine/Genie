@@ -135,6 +135,11 @@ button, input, select { font: inherit; color: inherit; }
 .page-card.here { background: #fff; border-color: var(--ink); }
 .page-card .chip:not([class*='chip-']) { background: var(--line-2); color: var(--text-2); }
 .page-card.here .fill-results details { background: var(--card); }
+.letter { margin-top: 12px; }
+.letter p { margin: 4px 0 0; }
+.letter img { display: block; width: 100%; aspect-ratio: auto 210 / 297; margin-top: 8px; border: 1px solid var(--line-2); border-radius: var(--r-sm); }
+.letter .approve { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.letter .approve input { margin: 2px 0 0; accent-color: var(--ink); }
 .meter { height: 4px; border-radius: var(--pill); background: var(--line-2); margin-top: 10px; overflow: hidden; }
 .meter span { display: block; height: 100%; background: var(--gold); transition: width .15s; }
 

@@ -283,6 +283,24 @@ describe('dashboard and activity', () => {
     expect(refused).toMatchObject({ status: 402, body: { code: 'LIMIT_REACHED' } });
   });
 
+  it('sends a sponsor letter only to the people of its own company', async () => {
+    const [mine, other] = await testDb.insert(schema.orgs).values([{ name: 'Letter Co' }, { name: 'No Letter Co' }]).returning();
+    const people = await testDb.insert(schema.users).values([
+      { email: 'mine@example.com', passwordHash: 'x', orgId: mine.id }, { email: 'other@example.com', passwordHash: 'x', orgId: other.id }, { email: 'none@example.com', passwordHash: 'x' },
+    ]).returning();
+    const spot = { x: 0.5, y: 0.5 }, layout = { name: spot, nationality: spot, passportNumber: spot, dateOfBirth: spot, size: 0.015, left: 0.1 };
+    await testDb.insert(schema.orgLetters).values({ orgId: mine.id, image: 'data:image/jpeg;base64,AA==', layout });
+    const see = async (id: string) => (await call(company.GET, undefined, await signToken(id), 'GET', '?letter=1')).body;
+    expect(await see(people[0].id)).toEqual({ letter: { image: 'data:image/jpeg;base64,AA==', layout } });
+    expect(await see(people[1].id)).toEqual({ letter: null });
+    expect(await see(people[2].id)).toEqual({ letter: null });
+    expect((await call(company.GET, undefined, undefined, 'GET', '?letter=1')).status).toBe(401);
+    expect(JSON.stringify((await call(company.GET, undefined, await signToken(people[0].id), 'GET')).body)).not.toContain('base64');
+    await testDb.delete(schema.orgLetters);
+    for (const p of people) await testDb.delete(schema.users).where(eq(schema.users.id, p.id));
+    for (const o of [mine, other]) await testDb.delete(schema.orgs).where(eq(schema.orgs.id, o.id)); // later tests count companies
+  });
+
   it('reads a passport from the front page alone, but not from the last page alone', async () => {
     const [u] = await testDb.insert(schema.users).values({ email: 'front@example.com', passwordHash: 'x' }).returning();
     const token = await signToken(u.id);

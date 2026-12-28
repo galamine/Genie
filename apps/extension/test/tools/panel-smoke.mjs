@@ -13,6 +13,7 @@ const profile = { surname: null, givenNames: 'RAHUL KRISHNAN', sex: 'M', dateOfB
 const v = (r) => ({ status: 'verified', reason: r });
 const status = { surname: { status: 'flagged', reason: 'No surname printed: choose how to fill Family Name' }, givenNames: v('Matches MRZ'), sex: v('Matches MRZ'), dateOfBirth: v('MRZ check digit OK'), placeOfBirth: { status: 'review', reason: 'Page only' }, countryOfBirth: { status: 'review', reason: 'Guessed from place of birth' }, nationality: v('Matches MRZ'), passportNumber: v('MRZ check digit OK'), passportType: v('Matches MRZ'), issuingCountry: v('Matches MRZ'), dateOfIssue: { status: 'review', reason: 'Page only' }, dateOfExpiry: v('MRZ check digit OK'), placeOfIssue: { status: 'review', reason: 'Page only' }, motherName: { status: 'review', reason: 'Last page' }, fatherName: { status: 'review', reason: 'Last page' }, maritalStatus: { status: 'review', reason: 'No spouse printed' } };
 let extractCalls = 0;
+let letter = 'fail'; // the company's sponsor letter, or null for none
 // What the API answers when only the front page was sent.
 const frontOnly = () => {
   const need = (reason) => ({ status: 'flagged', reason });
@@ -39,6 +40,10 @@ await ctx.route('**/api/**', async (route) => {
   if (u.pathname.endsWith('/password')) {
     const ok = sent().current === 'long enough password';
     return route.fulfill({ status: ok ? 200 : 400, contentType: 'application/json', body: JSON.stringify(ok ? { token: 'new-token' } : { error: 'x', code: 'PASSWORD_WRONG' }) });
+  }
+  if (u.pathname.endsWith('/company') && u.searchParams.has('letter')) {
+    if (letter === 'fail') return route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ letter }) });
   }
   if (u.pathname.endsWith('/company')) {
     if (route.request().method() === 'PUT') orgInfo = { company: sent(), complete: true, canEdit: true };
@@ -274,10 +279,10 @@ const afterReload = await page.locator('.hero').innerText();
 await page.screenshot({ path: `${shots}/panel-after-edits.png`, fullPage: true });
 // Real fill through the extension. The portal address is answered with the anonymised fixtures, so nothing reaches the site.
 const fixture = (n) => readFileSync(resolvePath(dirname(fileURLToPath(import.meta.url)), '../fixtures', n), 'utf8');
-await ctx.route('https://evisa.rop.gov.om/**', (r) => r.fulfill({ contentType: 'text/html', body: fixture(r.request().url().includes('step2') ? 'oman-step2.html' : 'oman-step1.html') }));
+await ctx.route('https://evisa.rop.gov.om/**', (r) => r.fulfill({ contentType: 'text/html', body: fixture(`oman-${/step\d/.exec(r.request().url())?.[0] ?? 'step1'}.html`) }));
 await page.click('.dock button:has-text("Continue to Fill")');
 const portal = await ctx.newPage();
-const fillReady = (text) => page.waitForFunction((t) => document.querySelector('.dock .btn-primary:not(:disabled)')?.innerText.includes(t.toLowerCase()), text, { polling: 250, timeout: 20000 });
+const fillReady = (text) => page.waitForFunction((t) => document.querySelector('.dock .btn-primary:not(:disabled)')?.innerText.toLowerCase().includes(t.toLowerCase()), text, { polling: 250, timeout: 20000 });
 seen.fill = {};
 for (const [n, title] of [['step1', 'Travel Document Details'], ['step2', 'Additional Details']]) {
   await portal.goto(`https://evisa.rop.gov.om/en/${n}`);
@@ -288,8 +293,39 @@ for (const [n, title] of [['step1', 'Travel Document Details'], ['step2', 'Addit
   seen.fill[n] = (await page.locator('.page-card.here').innerText()).replace(/\n+/g, ' | ');
 }
 seen.portalPhone = await portal.inputValue('#phoneNumber');
+// Required Documents: the letter fails to load once, must be approved, and approval is lost after an edit.
+letter = { image: await page.evaluate(() => {
+  const c = document.createElement('canvas'); c.width = 620; c.height = 877; const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, 620, 877); g.fillStyle = '#888'; g.font = '14px Arial'; g.fillText('TEST LETTER, NOT REAL', 220, 60);
+  return c.toDataURL('image/png');
+}), layout: { name: { x: 0.8, y: 0.45 }, nationality: { x: 0.8, y: 0.48 }, passportNumber: { x: 0.8, y: 0.51 }, dateOfBirth: { x: 0.8, y: 0.54 }, size: 0.016, left: 0.1 } };
+const goodLetter = letter; letter = 'fail';
+const main = () => page.locator('.dock .btn-primary');
+await portal.goto('https://evisa.rop.gov.om/en/step3'); await portal.bringToFront();
+await page.waitForSelector('text=The letter could not be loaded', { state: 'attached' });
+letter = goodLetter;
+await page.evaluate(() => document.querySelector('.letter .link').click());
+await page.waitForSelector('.letter img', { state: 'attached' });
+seen.letterNeedsLook = [await main().innerText(), await main().isDisabled()];
+await page.evaluate(() => document.querySelector('.approve input').click());
+await fillReady('Attach documents');
+await page.waitForTimeout(300);
+seen.letterInView = await page.evaluate(() => { const m = document.querySelector('main').getBoundingClientRect(), i = document.querySelector('.letter img').getBoundingClientRect(); return i.top >= m.top && i.top < m.bottom - 100; });
+await page.screenshot({ path: `${shots}/panel-letter.png` });
+await page.evaluate(() => document.querySelector('.dock .btn-primary').click());
+await page.waitForFunction(() => / of \d+ attached/.test(document.querySelector('.page-card.here .fill-results summary')?.innerText ?? ''), null, { polling: 250, timeout: 30000 });
+seen.attached = (await page.locator('.page-card.here').innerText()).replace(/\n+/g, ' | ');
+seen.portalDocs = await portal.locator('#requireddocs .uploadedfilename').allInnerTexts();
+seen.portalNextLocked = await portal.locator('#submitattachments').isDisabled();
+await portal.screenshot({ path: `${shots}/portal-documents.png` });
+await page.evaluate(() => { document.querySelector('.step:nth-child(2)').click(); });
+await page.locator('.list input[aria-label="Surname"]').evaluate((e) => { e.value = 'NAYAR'; e.dispatchEvent(new Event('change', { bubbles: true })); });
+await page.evaluate(() => { document.querySelector('.step:nth-child(3)').click(); });
+await page.waitForFunction(() => document.querySelector('.approve input')?.checked === false, null, { polling: 250 });
+seen.editNeedsNewLook = await main().innerText();
 await page.screenshot({ path: `${shots}/panel-filled.png` });
 await page.bringToFront();
+await portal.goto('https://evisa.rop.gov.om/en/step2');
 const chips = () => page.locator('.page-card .chip').allInnerTexts();
 await Promise.all([page.waitForNavigation(), page.click('button[aria-label="Refresh"]')]);
 await page.waitForSelector('.page-card');

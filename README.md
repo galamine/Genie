@@ -1,6 +1,6 @@
 # Genie by Galamane
 
-Genie reads a passport once and fills visa portal forms. Version 1 covers the **Royal Oman Police eVisa portal** (steps 1–2: Travel Document Details and Additional Details).
+Genie reads a passport once and fills visa portal forms. Version 1 covers the **Royal Oman Police eVisa portal** (steps 1–3: Travel Document Details, Additional Details and Required Documents).
 
 - **Chrome extension** (`apps/extension`): side panel with login, upload of the front page (and the last page, if there is one), a review screen (verified / review / flagged), and a **Fill** button for the portal page that is open.
 - **API** (`apps/api`): Vercel Functions. Login, passport extraction with Gemini and MRZ check-digit verification, usage log, telemetry, version kill switch.
@@ -74,6 +74,28 @@ Everyone can change their own password: in the portal's menu, or in the extensio
 
 To add a customer: portal → **New invite code** → send the code. In the extension they choose **Have an invite code? Sign up**. For a new company, the first person gives the company name and becomes its admin; everyone after that joins as an operator. After signing in, the admin is asked to complete the company profile. They can press **Later**, and change it any time under **Settings**. Codes last 7 days and are shown once.
 
+### A company's sponsor letter
+
+Genie writes the applicant's name, nationality (in Arabic), passport number and date of birth onto the company's own signed letter. Each company has its own; without one, the operator adds the letter in the portal.
+
+The scan carries a signature and stamp, so keep it out of git (`samples/` is ignored). You need the scan (JPG or PNG, up to 2 MB) and a layout file that says where the four values go:
+
+```json
+{
+  "name": { "x": 0.80, "y": 0.45 }, "nationality": { "x": 0.77, "y": 0.48 },
+  "passportNumber": { "x": 0.73, "y": 0.52 }, "dateOfBirth": { "x": 0.72, "y": 0.55 },
+  "size": 0.0156, "left": 0.1
+}
+```
+
+All numbers are parts of the image, from 0 to 1. `x` is the **right** end of the text and `y` its middle. A long name gets smaller instead of passing `left`. A new scan needs its own layout.
+
+```powershell
+node --env-file=apps/api/.env --import tsx apps/api/scripts/letter-set.ts --org "Blue Travel" --image samples/letter.jpg --layout samples/letter.json
+```
+
+`--org "Blue Travel" --remove` deletes it. The table `org_letters` must exist first (`db:push`).
+
 Optional: try extraction on your own scans without the extension. Put the images in `samples/` (git-ignored) and run:
 
 ```powershell
@@ -99,33 +121,35 @@ The server URL can also be changed in the panel (login screen → *Server*, or *
 3. Fix anything **flagged** (red). Check items marked **review** (yellow). Fill in the applicant's email and phone.
 4. On the portal, go to *Travel Document Details* and press **Fill travel document details**. Check each result line, then press Next on the portal yourself.
 5. On *Additional Details*, press **Fill additional details**.
-6. Press **New applicant** before the next passport. Applicant data also clears when the browser closes.
+6. On *Required Documents*, check the sponsor letter Genie shows, tick the box, and press **Attach documents**. Genie attaches the passport's front page and the letter. **Add the applicant's photo yourself.** To replace a file that is already there, delete it in the portal first.
+7. Press **New applicant** before the next passport. Applicant data also clears when the browser closes.
 
 If the page reloads during a fill, Genie stops and says so. Press Fill again: it overwrites, so it's safe.
 
 ### Testing against a saved portal page
 
-Genie also runs on `file:///` pages. In `chrome://extensions` → Genie → **Details**, turn on **Allow access to file URLs**, then open a saved step 1 or step 2 page.
+Genie also runs on `file:///` pages. In `chrome://extensions` → Genie → **Details**, turn on **Allow access to file URLs**, then open `apps/extension/test/fixtures/oman-step1.html`, `oman-step2.html` or `oman-step3.html`. Page 3 uses a stand-in for the portal's upload, so it does not prove that attaching works on the live site.
 
 ## Tests
 
 | Command | What it checks |
 |---|---|
-| `npm test` | MRZ / verification rules (Vitest), and the fill engine filling the anonymised step 1 and 2 pages in headless Chromium |
+| `npm test` | MRZ / verification rules (Vitest), and the fill engine filling the anonymised step 1 and 2 pages and attaching files on step 3 in headless Chromium |
 | `npm run build -w @genie/portal`, then `npx tsx apps/api/test/portal-smoke.ts samples` | Drives the built admin portal in Chromium with an in-memory database |
-| `npm run smoke` | Loads the built extension in Chromium and drives the panel with a mocked API: signup, company form, settings, login, upload, extract, review, edits, reload, new applicant |
-| `npm run fixtures -w @genie/extension -- <step1.html> <step2.html>` | Rebuilds the fixtures from saved portal pages. It removes all values and **refuses to write** if any original value is still present |
+| `npm run smoke` | Loads the built extension in Chromium and drives the panel with a mocked API: signup, company form, settings, login, upload, extract, review, edits, fill, sponsor letter, attach, reload, new applicant |
+| `npm run fixtures -w @genie/extension -- <step1.html> <step2.html> <step3.html>` | Rebuilds the fixtures from saved portal pages. It removes all values and **refuses to write** if any original value is still present |
 
 ## Privacy
 
-- Passport images are processed in memory and are never stored. The usage log and telemetry hold **no personal data**: only counts, field ids and outcomes.
+- Passport images are processed in memory and are never stored. The usage log and telemetry hold **no personal data**: only counts, field ids and outcomes. The sponsor letter is filled in the browser, so the filled letter never reaches Genie's server.
 - Applicant data lives in `chrome.storage.session` (cleared when the browser closes). The login token lives in `chrome.storage.local` for 7 days.
 - Secrets live only in Vercel environment variables, never in the repo or the extension.
 - **Never commit** real saved portal pages or passport scans. `samples/`, `fixtures-private/` and `*.private.html` are git-ignored.
 
 ## Known limitations (test build)
 
-- Only Oman eVisa steps 1–2. The passport upload step and later steps are filled by hand.
+- Only Oman eVisa steps 1–3. Later steps, and the applicant's photo on step 3, are done by hand.
+- Attaching on step 3 has not been tried on the live portal yet: the saved page does not include the portal's upload script.
 - The "(only in arabic)" name fields get Latin text, which the portal accepts for Indian passports. Arabic transliteration for other nationalities comes later.
 - The character rules for name and place fields are conservative (letters and spaces) until the portal's `validations.js` is confirmed.
 - Forgot-password arrives with the final build. Until then, run `user-add.ts` again for a new password.

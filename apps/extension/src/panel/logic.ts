@@ -24,7 +24,7 @@ export type View = 0 | 1 | 2; // Passport, Check, Fill
 export const startView = (a: Applicant): View => (!a.result ? 0 : flaggedCount(a) > 0 || !contactReady(a) ? 1 : 2);
 
 /** What a page would be filled with now. Compared with a past fill to notice later edits. */
-export const pageValues = (step: StepSpec, source: FillSource) => JSON.stringify(step.fields.map((f) => f.value(source)));
+export const pageValues = (step: StepSpec, source: FillSource) => JSON.stringify([...step.fields, ...(step.docs ?? [])].map((f) => f.value(source)));
 
 export type PageState = 'todo' | 'filled' | 'problems' | 'changed';
 export function pageState(fill: PageFill | undefined, valuesNow: string): PageState {

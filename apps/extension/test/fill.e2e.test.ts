@@ -1,5 +1,5 @@
 /**
- * Runs the real fill engine in Chromium against the anonymised portal fixtures (step 1 and 2),
+ * Runs the real fill engine in Chromium against the anonymised portal fixtures (steps 1 to 3),
  * with the real Oman adapter and a fake applicant. No chrome.* APIs involved.
  */
 import { build } from 'esbuild';
@@ -32,7 +32,7 @@ let engineJs: string;
 
 beforeAll(async () => {
   const out = await build({
-    entryPoints: [resolve(here, '../src/content/fill-engine.ts')], bundle: true, write: false,
+    stdin: { contents: "export * from './fill-engine'; export * from './attach';", resolveDir: resolve(here, '../src/content') }, bundle: true, write: false,
     format: 'iife', globalName: 'genie', platform: 'browser', target: 'chrome120',
   });
   engineJs = out.outputFiles[0].text;
@@ -57,12 +57,12 @@ const val = (page: Page, id: string) => page.$eval(`#${id}`, (e) => (e as HTMLIn
 const json = async (page: Page, id: string) => JSON.parse(await val(page, id));
 
 describe('Oman eVisa fill engine (fixtures)', () => {
-  it('detects step 1 and step 2 by field ids', async () => {
-    for (const [file, key] of [['oman-step1.html', '1'], ['oman-step2.html', '2']] as const) {
+  it('detects each step by its ids', async () => {
+    for (const [file, key] of [['oman-step1.html', '1'], ['oman-step2.html', '2'], ['oman-step3.html', '3']] as const) {
       const page = await open(file);
       const step = await page.evaluate((steps) => (window as any).genie.detectStep(steps), omanEvisa.steps.map((s) => ({ key: s.key, detectIds: s.detectIds })));
       expect(step).toBe(key);
-      const missing = await page.evaluate((f) => (window as any).genie.missingIds(f), omanEvisa.steps.find((s) => s.key === key)!.fields.map((x) => ({ id: x.id })));
+      const missing = await page.evaluate((f) => (window as any).genie.missingIds(f), omanEvisa.steps.filter((s) => s.key === key).flatMap((s) => [...s.fields, ...(s.docs ?? [])]).map((x) => ({ id: x.id })));
       expect(missing).toEqual([]);
       await page.close();
     }
@@ -134,6 +134,55 @@ describe('Oman eVisa fill engine (fixtures)', () => {
     expect(r.outcome).toBe('rejected');
     const nf = await page.evaluate(() => (window as any).genie.fillField({ id: 'nope', label: 'Nope', kind: 'text', value: 'x' }));
     expect(nf.outcome).toBe('not_found');
+    await page.close();
+  });
+});
+
+describe('attaching documents on step 3 (the fixture uploads with a stand-in, not the portal\'s code)', () => {
+  const docs = omanEvisa.steps.find((s) => s.key === '3')!.docs!;
+  const JPG = 'data:image/jpeg;base64,' + Buffer.from('not a real photo').toString('base64');
+  const attach = (page: Page, over: object = {}, opts: object = {}) => page.evaluate(([r, o]) => (window as any).genie.attachFile(r, o),
+    [{ id: docs[0].id, label: docs[0].label, name: 'passportZ4821937.jpg', dataUrl: JPG, passportNumber: 'Z4821937', ...over }, opts]) as Promise<FieldResult>;
+  const names = (page: Page) => page.$$eval('#requireddocs .uploadedfilename', (c) => c.map((x) => x.textContent!.trim()));
+  // The saved page shows the applicant above the documents; the fixture leaves that out.
+  const showApplicant = (page: Page, no: string) => page.evaluate((n) => document.body.insertAdjacentHTML('afterbegin', `<fieldset class="field-box"><div class="form-group"><span>RAHUL</span></div><div class="form-group"><span> ${n} </span></div></fieldset>`), no);
+
+  it('puts each file in its own row and leaves the photo and Next to the operator', async () => {
+    const page = await open('oman-step3.html');
+    await showApplicant(page, 'Z4821937');
+    expect(await attach(page)).toMatchObject({ outcome: 'filled', detail: 'passportZ4821937.jpg' });
+    expect((await attach(page, { id: docs[1].id, name: 'sponsorletterZ4821937.jpg' })).outcome).toBe('filled');
+    expect(await names(page)).toEqual(['passportZ4821937.jpg', '', 'sponsorletterZ4821937.jpg']);
+    expect(await page.isDisabled('#submitattachments')).toBe(true);
+    await page.close();
+  });
+
+  it('refuses a page that belongs to another passport', async () => {
+    const page = await open('oman-step3.html');
+    await showApplicant(page, 'A1111111');
+    expect((await attach(page)).outcome).toBe('rejected');
+    expect(await names(page)).toEqual(['', '', '']);
+    await page.close();
+  });
+
+  it('never replaces a file that is already there', async () => {
+    const page = await open('oman-step3.html');
+    await attach(page);
+    expect(await attach(page, { name: 'other.jpg' })).toMatchObject({ outcome: 'skipped' });
+    expect((await names(page))[0]).toBe('passportZ4821937.jpg');
+    await page.close();
+  });
+
+  it('does not claim success when the file is too large, refused, or never shown', async () => {
+    const page = await open('oman-step3.html');
+    const big = 'data:image/jpeg;base64,' + Buffer.alloc(513 * 1024).toString('base64');
+    expect(await attach(page, { dataUrl: big })).toMatchObject({ outcome: 'rejected', detail: expect.stringContaining('512 KB') });
+    expect((await attach(page, { id: 'doc_missing' })).outcome).toBe('not_found');
+    await page.evaluate(() => { (window as any).uploadFile = () => true; });
+    expect((await attach(page, {}, { timeoutMs: 400 })).outcome).toBe('rejected');
+    // The portal's dialogs are position: fixed.
+    await page.evaluate(() => { (window as any).uploadFile = () => { const d = document.querySelector<HTMLElement>('.ui-dialog')!; d.style.cssText = 'display:block;position:fixed'; }; });
+    expect(await attach(page)).toMatchObject({ outcome: 'rejected', detail: expect.stringContaining('Warning') });
     await page.close();
   });
 });
