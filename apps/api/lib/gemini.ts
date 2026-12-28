@@ -40,8 +40,8 @@ export const RawExtractionSchema = z.object({
 });
 export type RawExtraction = z.infer<typeof RawExtractionSchema>;
 
-const PROMPT = `You are reading a passport. Image 1 and image 2 are photos of passport pages: normally the
-data page (photo + MRZ) and the last page (for Indian passports: father/legal guardian, mother, spouse, address).
+const PROMPT = `You are reading a passport from one or two photos of its pages: the data page (photo + MRZ) and, if there is
+a second image, normally the last page (for Indian passports: father/legal guardian, mother, spouse, address).
 The operator may have swapped them, so classify each image yourself.
 
 Rules:
@@ -54,6 +54,7 @@ Rules:
 - passport_type: the printed Type code (usually P).
 - mrz_line1 / mrz_line2: the two machine-readable lines at the bottom of the data page, exactly 44 characters
   each, using < for fillers. Read them character by character. null if not visible.
+- If no image shows the last page, every last_page field is null.
 - Any field you cannot read confidently: null. Never invent values.
 - quality_issues: short notes such as "glare over date of birth", "MRZ partly cut off". Empty array if none.`;
 

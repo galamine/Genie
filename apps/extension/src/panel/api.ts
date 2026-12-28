@@ -28,10 +28,10 @@ export const changePassword = (apiUrl: string, token: string, current: string, n
 export const company = (apiUrl: string, token: string) => call<CompanyInfo>(apiUrl, '/api/company', { token }).then((info) => ({ limitReached: false, ...info }));
 export const saveCompany = (apiUrl: string, token: string, body: Company) => call<CompanyInfo>(apiUrl, '/api/company', sendJson('PUT', body, token));
 
-export async function extract(apiUrl: string, token: string, front: string, last: string, portal: string) {
+export async function extract(apiUrl: string, token: string, front: string, last: string | null, portal: string) {
   const form = new FormData();
   form.append('front', await (await fetch(front)).blob(), 'front.jpg');
-  form.append('last', await (await fetch(last)).blob(), 'last.jpg');
+  if (last) form.append('last', await (await fetch(last)).blob(), 'last.jpg');
   return call<ExtractResponse>(apiUrl, `/api/extract?portal=${encodeURIComponent(portal)}`, { method: 'POST', body: form, token });
 }
 

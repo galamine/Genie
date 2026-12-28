@@ -2,7 +2,7 @@
 
 Genie reads a passport once and fills visa portal forms. Version 1 covers the **Royal Oman Police eVisa portal** (steps 1–2: Travel Document Details and Additional Details).
 
-- **Chrome extension** (`apps/extension`): side panel with login, upload of the front and last pages, a review screen (verified / review / flagged), and a **Fill** button for the portal page that is open.
+- **Chrome extension** (`apps/extension`): side panel with login, upload of the front page (and the last page, if there is one), a review screen (verified / review / flagged), and a **Fill** button for the portal page that is open.
 - **API** (`apps/api`): Vercel Functions. Login, passport extraction with Gemini and MRZ check-digit verification, usage log, telemetry, version kill switch.
 - **Shared profile** (`packages/profile`): portal-neutral passport schema (ISO dates, ISO3 countries).
 
@@ -95,7 +95,7 @@ The server URL can also be changed in the panel (login screen → *Server*, or *
 ## Using it
 
 1. Sign in.
-2. Drop, browse or paste (Ctrl+V) the **front page** and **last page** (JPG / PNG / WebP). Use ⇄ if they're swapped. Click **Read passport**.
+2. Drop, browse or paste (Ctrl+V) the **front page** and, if you have it, the **last page** (JPG / PNG / WebP). Without the last page you type the mother's name and choose the marital status. Use ⇄ if they're swapped. Click **Read passport**.
 3. Fix anything **flagged** (red). Check items marked **review** (yellow). Fill in the applicant's email and phone.
 4. On the portal, go to *Travel Document Details* and press **Fill travel document details**. Check each result line, then press Next on the portal yourself.
 5. On *Additional Details*, press **Fill additional details**.

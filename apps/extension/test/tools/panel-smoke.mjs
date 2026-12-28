@@ -13,6 +13,12 @@ const profile = { surname: null, givenNames: 'RAHUL KRISHNAN', sex: 'M', dateOfB
 const v = (r) => ({ status: 'verified', reason: r });
 const status = { surname: { status: 'flagged', reason: 'No surname printed: choose how to fill Family Name' }, givenNames: v('Matches MRZ'), sex: v('Matches MRZ'), dateOfBirth: v('MRZ check digit OK'), placeOfBirth: { status: 'review', reason: 'Page only' }, countryOfBirth: { status: 'review', reason: 'Guessed from place of birth' }, nationality: v('Matches MRZ'), passportNumber: v('MRZ check digit OK'), passportType: v('Matches MRZ'), issuingCountry: v('Matches MRZ'), dateOfIssue: { status: 'review', reason: 'Page only' }, dateOfExpiry: v('MRZ check digit OK'), placeOfIssue: { status: 'review', reason: 'Page only' }, motherName: { status: 'review', reason: 'Last page' }, fatherName: { status: 'review', reason: 'Last page' }, maritalStatus: { status: 'review', reason: 'No spouse printed' } };
 let extractCalls = 0;
+// What the API answers when only the front page was sent.
+const frontOnly = () => {
+  const need = (reason) => ({ status: 'flagged', reason });
+  return { profile: { ...profile, surname: 'NAIR', motherName: null, fatherName: null, maritalStatus: null }, status: { ...status, surname: v('Matches MRZ'), motherName: need('Not found: type it in'), maritalStatus: need('No last page: choose it') },
+    pages: { front: 'data_page', last: 'none' }, warnings: ["No last page (parents / address): type the mother's name and choose the marital status."], mrz: { present: true, checkDigitsValid: true } };
+};
 const signups = [];
 let orgInfo = { company: { name: 'New Travel', country: null, contactName: null, phone: null, email: null, licenceNo: null, defaults: null }, complete: false, canEdit: true };
 let holdExtract = null; // a promise keeps the next successful extract waiting, so the scan can be checked
@@ -40,6 +46,7 @@ await ctx.route('**/api/**', async (route) => {
   }
   const body = u.pathname.endsWith('/login') ? { token: 'test-token', user: { email: 'operator@example.com', role: 'operator', org: 'Test Org' } }
     : u.pathname.endsWith('/health') ? { ok: true, minExtensionVersion: '0.0.0', latestExtensionVersion: '0.1.0' }
+    : u.pathname.endsWith('/extract') && !route.request().postDataBuffer()?.includes('name="last"') ? frontOnly()
     : u.pathname.endsWith('/extract') ? (extractCalls++, { profile, status, pages: { front: 'data_page', last: 'last_page' }, warnings: [], mrz: { present: true, checkDigitsValid: true } })
     : {};
   await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
@@ -297,6 +304,23 @@ await page.click('button:has-text("New applicant")');
 await page.click('dialog.modal button:has-text("Start new")');
 await page.waitForSelector('text=Passport pages');
 const cleared = await page.evaluate(() => chrome.storage.session.get('applicant'));
+// Front page only: the last page can be removed, reading works, and the two missing answers are asked for.
+await page.locator('input[type=file]').nth(0).setInputFiles({ name: 'front.png', mimeType: 'image/png', buffer: png });
+await page.waitForSelector('.drop.has');
+await (await lastInput()).setInputFiles({ name: 'last.png', mimeType: 'image/png', buffer: other });
+await page.click('button:has-text("Remove last page")');
+await page.waitForFunction(() => document.querySelectorAll('.drop.has').length === 1);
+await page.waitForTimeout(400); // the emptied box fades back
+await page.screenshot({ path: `${shots}/panel-front-only.png` });
+await page.click('button:has-text("Read passport")');
+await page.waitForSelector('text=Passport details');
+seen.frontOnlyAsks = await page.locator('.alert-card .t').allInnerTexts();
+await page.screenshot({ path: `${shots}/panel-front-only-check.png`, fullPage: true });
+await page.fill('.alert-card input[aria-label="Mother\'s name"]', 'LATHA NAIR'); await page.keyboard.press('Tab');
+await page.selectOption('.alert-card select[aria-label="Marital status"]', 'Single');
+seen.frontOnlyContinues = await page.locator('.dock .btn-primary').isEnabled();
+await page.click('.step:has-text("Passport")');
+seen.frontOnlyImages = await page.locator('.drop.has img').count();
 console.log(JSON.stringify({ signup, seen, extractCalls, flaggedBefore, flaggedAfter: await page.locator('.alert-card').count(), surname,
   storedPhone: stored.applicant?.extra.phone, storedImagesAreJpeg: stored.applicant?.images.front?.startsWith('data:image/jpeg'),
   afterReload, clearedImages: cleared.applicant?.images, errors }, null, 1));

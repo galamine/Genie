@@ -7,8 +7,8 @@ interface ErrorInfo { title: string; help: string; action: ErrorAction }
 
 export const ERRORS = {
   // Images
-  SAME_IMAGE: { title: 'Same image used twice', help: 'The front page and last page are the same photo. Add the other page of the passport.', action: 'images' },
-  TWO_FRONT_PAGES: { title: 'Both images show the photo page', help: "Replace one of them with the passport's last page, the one with the parents' names and address.", action: 'images' },
+  SAME_IMAGE: { title: 'Same image used twice', help: 'The front page and last page are the same photo. The last page is optional: add the right photo, or leave it out.', action: 'images' },
+  TWO_FRONT_PAGES: { title: 'Both images show the photo page', help: "Replace one with the passport's last page (parents' names and address), or remove it: the photo page is enough.", action: 'images' },
   NO_PHOTO_PAGE: { title: 'Passport photo page not found', help: 'Add a clear photo of the page with the picture and the two lines of <<< at the bottom.', action: 'images' },
   HEIC_FILE: { title: 'iPhone HEIC photos are not supported', help: 'Convert the photo to JPG, then add it again.', action: 'images' },
   PDF_FILE: { title: 'PDF files are not supported', help: 'Add a JPG, PNG or WebP image of the page.', action: 'images' },

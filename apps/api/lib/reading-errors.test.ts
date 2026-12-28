@@ -26,6 +26,10 @@ describe('pageProblem', () => {
   const pages = (...t: ('data_page' | 'last_page' | 'other')[]) => t.map((page_type, index) => ({ index, page_type }));
   it('finds two photo pages', () => expect(pageProblem(pages('data_page', 'data_page'), 'X1', 'X')).toBe('TWO_FRONT_PAGES'));
   it('finds a missing photo page', () => expect(pageProblem(pages('last_page', 'last_page'), null, null)).toBe('NO_PHOTO_PAGE'));
+  it('accepts the front page alone, but not the last page alone', () => {
+    expect(pageProblem(pages('data_page'), 'X1', 'X')).toBeNull();
+    expect(pageProblem(pages('last_page'), null, null)).toBe('NO_PHOTO_PAGE');
+  });
   it('accepts front + last in either order, and front + unknown', () => {
     expect(pageProblem(pages('data_page', 'last_page'), 'X1', 'X')).toBeNull();
     expect(pageProblem(pages('last_page', 'data_page'), 'X1', 'X')).toBeNull();

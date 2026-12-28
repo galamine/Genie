@@ -156,3 +156,18 @@ Concept **C: scan, then reveal**. A gold beam sweeps the operator's own photos w
 - Audit log: every admin change and its audit row are one SQL statement (`lib/audit.ts`), so neither can exist without the other. New table `admin_audit`: run `db:push` **before** deploying, or every admin change fails.
 - Activity and the audit log share `api/admin/logs`, because Vercel's Hobby plan allows 12 functions and that makes 12. The next endpoint has to join an existing one, or needs the Pro plan.
 - Left out on purpose: CSV export, an autofill page, password reset links, dark mode, cost estimates.
+
+## Client changes after the first demo (agreed 2026-12-28)
+
+### Release 1: the last page is optional
+- Only the front page is needed to read a passport. This replaces "front and last page" above. Deploy the API **before** giving out the new extension: the old API refuses a read with one image.
+- Without a last page, the operator must type the mother's name and choose the marital status. Genie no longer assumes Single when it has not seen the page that names a spouse.
+
+### Release 2: portal page 3, Required Documents
+- **Passport copy:** Genie attaches the front page only, even when a last page was added.
+- **Sponsor letter:** Genie writes name, nationality, passport number and date of birth onto the company's own letter, which is already signed and stamped. The operator approves a preview before it is attached. The client chose this over signing each letter by hand (told to us 2026-12-28).
+- Letter values are in English as on the passport, except nationality, which is in Arabic (a fixed country list, no transliteration of names).
+- **Photo:** the operator adds it in the portal. Genie shows a reminder.
+- After attaching, Genie checks that each file name appears in the portal's table. It never clicks Next.
+- The letter belongs to one company and is only sent to its signed-in users, never bundled in the extension or committed: it carries a signature and stamp. Galamane loads it with a script for now. It is served by the existing company endpoint (12-function limit).
+- Before going live: a clean scan without the CamScanner watermark, and a test on the live portal by screen share. The saved page does not include the portal's upload script.

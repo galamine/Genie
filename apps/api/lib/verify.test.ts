@@ -101,10 +101,20 @@ describe('verify', () => {
   });
 
   it('flags a missing mother name and missing last page', () => {
-    const r = raw({}, { mother_name: null });
+    const r = raw({}, { mother_name: null, father_name: null });
     r.images = [{ index: 1, page_type: 'data_page' }, { index: 2, page_type: 'other' }];
     const v = verify(r, TODAY);
     expect(v.status.motherName?.status).toBe('flagged');
     expect(v.warnings.join(' ')).toMatch(/last page/);
+  });
+
+  it('front page only: asks for the mother name and marital status instead of assuming Single', () => {
+    const r = raw({}, { mother_name: null, father_name: null });
+    r.images = [{ index: 1, page_type: 'data_page' }];
+    const v = verify(r, TODAY);
+    expect(v.profile.maritalStatus).toBeNull();
+    expect(Object.keys(v.status).filter((k) => v.status[k as keyof typeof v.status]?.status === 'flagged').sort()).toEqual(['maritalStatus', 'motherName']);
+    expect(v.status.passportNumber?.status).toBe('verified');
+    expect(v.warnings).toHaveLength(1);
   });
 });
