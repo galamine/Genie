@@ -10,7 +10,7 @@ import { GenieError, toGenieError } from './errors';
 import { Icon, SparkGlyph, Wordmark } from './icons';
 import { compressImage } from './image';
 import { applyEdit, blockers, canConfirm, contactReady, effectiveStatus, pageState, pageValues, startView, surnameChoice, type PageState, type UiStatus, type View } from './logic';
-import { letterKey, letterValues, renderLetter } from './letter';
+import { letterKey, letterValues, renderLetter, type LetterValues } from './letter';
 import { Login } from './Login';
 import { PasswordCard } from './Password';
 import { detect, runFill, scan, type Detection } from './portal-bridge';
@@ -391,7 +391,7 @@ export function App() {
         {!reading && view === 2 && a.profile && (
           <section class="section">
             {pages.map((p) => <PageCard title={p.spec.title} docs={!!p.spec.docs} total={p.spec.docs?.length ?? p.spec.fields.length} here={p.here} state={p.state} fill={live?.step === p.spec.key ? { items: live.items } : p.fill} running={live?.step === p.spec.key}>
-              {p.spec.docs && p.here && <LetterPreview state={letterState} url={letterUrl} approved={letterApproved} gaps={letterGaps.map((k) => FIELD_LABELS[k === 'name' ? 'givenNames' : k])} onRetry={loadLetter} onApprove={(ok) => update({ ...a, letterOk: ok ? wantedLetter! : undefined })} />}
+              {p.spec.docs && p.here && <LetterCheck state={letterState} url={letterUrl} values={letterFor} approved={letterApproved} gaps={letterGaps.map((k) => FIELD_LABELS[k === 'name' ? 'givenNames' : k])} onRetry={loadLetter} onApprove={(ok) => update({ ...a, letterOk: ok ? wantedLetter! : undefined })} />}
             </PageCard>)}
             <p class="tiny" style={{ margin: '10px 6px 0' }}>Complete the other portal pages by hand.</p>
           </section>
@@ -452,8 +452,8 @@ const PAGE_CHIP: Record<PageState, [string, string]> = {
 
 type LetterState = 'loading' | 'failed' | 'none' | 'unusable' | 'ready';
 
-/** The filled sponsor letter. It is signed by the company, so nothing is attached until someone has looked at it. */
-function LetterPreview({ state, url, approved, gaps, onApprove, onRetry }: { state: LetterState; url: string | null; approved: boolean; gaps: string[]; onApprove: (ok: boolean) => void; onRetry: () => void }) {
+/** What Genie wrote on the sponsor letter, with a small view on request. The letter is signed, so nothing is attached until someone confirms the details. */
+function LetterCheck({ state, url, values, approved, gaps, onApprove, onRetry }: { state: LetterState; url: string | null; values: LetterValues | null; approved: boolean; gaps: string[]; onApprove: (ok: boolean) => void; onRetry: () => void }) {
   return (
     <div class="letter">
       <b>Sponsor letter</b>
@@ -461,10 +461,16 @@ function LetterPreview({ state, url, approved, gaps, onApprove, onRetry }: { sta
       {state === 'failed' && <p class="tiny">The letter could not be loaded. <button type="button" class="link" onClick={onRetry}>Try again</button>, or add it in the portal yourself.</p>}
       {state === 'none' && <p class="tiny">Your company has no letter in Genie. Add it in the portal yourself.</p>}
       {state === 'unusable' && <p class="tiny">Genie cannot fill the letter{gaps.length > 0 && ` (${gaps.join(', ').toLowerCase()})`}. Add it in the portal yourself.</p>}
-      {state === 'ready' && url && (
+      {state === 'ready' && url && values && (
         <>
-          <img src={url} alt="Sponsor letter with this applicant's details" />
-          <label class="approve"><input type="checkbox" checked={approved} onChange={(e) => onApprove(e.currentTarget.checked)} />I checked the name, nationality, passport number and date of birth</label>
+          <dl>
+            <dt>Name</dt><dd>{values.name}</dd>
+            <dt>Nationality</dt><dd><bdi lang="ar">{values.nationality}</bdi></dd>
+            <dt>Passport no.</dt><dd>{values.passportNumber}</dd>
+            <dt>Date of birth</dt><dd>{values.dateOfBirth}</dd>
+          </dl>
+          <details><summary>View letter</summary><img src={url} alt="Sponsor letter with this applicant's details" /></details>
+          <label class="approve"><input type="checkbox" checked={approved} onChange={(e) => onApprove(e.currentTarget.checked)} />These details are correct</label>
         </>
       )}
     </div>

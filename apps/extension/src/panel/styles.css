@@ -137,7 +137,12 @@ button, input, select { font: inherit; color: inherit; }
 .page-card.here .fill-results details { background: var(--card); }
 .letter { margin-top: 12px; }
 .letter p { margin: 4px 0 0; }
-.letter img { display: block; width: 100%; aspect-ratio: auto 210 / 297; margin-top: 8px; border: 1px solid var(--line-2); border-radius: var(--r-sm); }
+.letter dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 6px 0 0; font-size: 12px; }
+.letter dt { color: var(--text-2); }
+.letter dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.letter details { margin-top: 8px; }
+.letter summary { color: var(--violet); font-size: 12px; font-weight: 600; cursor: pointer; width: fit-content; }
+.letter img { display: block; width: 180px; aspect-ratio: auto 210 / 297; margin-top: 8px; border: 1px solid var(--line-2); border-radius: var(--r-sm); }
 .letter .approve { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
 .letter .approve input { margin: 2px 0 0; accent-color: var(--ink); }
 .meter { height: 4px; border-radius: var(--pill); background: var(--line-2); margin-top: 10px; overflow: hidden; }

@@ -165,7 +165,7 @@ Concept **C: scan, then reveal**. A gold beam sweeps the operator's own photos w
 
 ### Release 2: portal page 3, Required Documents
 - **Passport copy:** Genie attaches the front page only, even when a last page was added.
-- **Sponsor letter:** Genie writes name, nationality, passport number and date of birth onto the company's own letter, which is already signed and stamped. The operator approves a preview before it is attached. The client chose this over signing each letter by hand (told to us 2026-12-28).
+- **Sponsor letter:** Genie writes name, nationality, passport number and date of birth onto the company's own letter, which is already signed and stamped. The operator confirms the four details before it is attached; a small preview opens on request. The client chose this over signing each letter by hand (told to us 2026-12-28).
 - Letter values are in English as on the passport, except nationality, which is in Arabic (a fixed country list, no transliteration of names).
 - **Photo:** the operator adds it in the portal. Genie shows a reminder.
 - After attaching, Genie checks that each file name appears in the portal's table. It never clicks Next.
