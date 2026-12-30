@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { db, schema } from '../lib/db.js';
 import { handle, HttpError, json, preflight, requireUser, safeDetail } from '../lib/http.js';
+import { logPassenger } from '../lib/ledger.js';
 import { limitReached } from '../lib/limits.js';
 import type { ExtractResponse } from '../lib/profile.js';
 import { readPassport, type PassportReading } from '../lib/read.js';
@@ -15,10 +16,12 @@ export const POST = handle(async (req, ref) => {
   const user = await requireUser(req);
   const portal = new URL(req.url).searchParams.get('portal') ?? 'unknown';
 
+  let ledger = false;
   // Optional monthly cap per org
   if (user.orgId) {
     const [org] = await db().select().from(schema.orgs).where(eq(schema.orgs.id, user.orgId)).limit(1);
     if (org && await limitReached(org.id, org.monthlyCap)) throw new HttpError(402, 'LIMIT_REACHED');
+    ledger = !!org?.ledger && user.role !== 'genie_admin';
   }
 
   const form = await req.formData().catch(() => null);
@@ -61,6 +64,11 @@ export const POST = handle(async (req, ref) => {
   for (const s of Object.values(v.status)) counts[s!.status]++;
   await log({ ok: true, model: result.usage.model, tokensIn: result.usage.tokensIn, tokensOut: result.usage.tokensOut, ...counts });
 
+  // The passport log. A read is never lost because of it: the passenger can still be billed without an entry.
+  const passenger = ledger
+    ? await logPassenger(user.orgId!, user.id, v.profile).catch((e) => { console.error(`[${ref}] passport log failed ${safeDetail(e)}`); return null; })
+    : null;
+
   const types = result.raw.images.map((i) => i.page_type);
   const body: ExtractResponse = {
     profile: v.profile,
@@ -68,6 +76,7 @@ export const POST = handle(async (req, ref) => {
     pages: { front: types[0] ?? 'other', last: images[1] ? types[1] ?? 'other' : 'none' },
     warnings: v.warnings,
     mrz: v.mrz,
+    passenger,
   };
   return json(req, body);
 });

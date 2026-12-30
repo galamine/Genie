@@ -9,7 +9,7 @@ import { api, setToken, useCompanies } from '@/lib/api';
 import { date, plural } from '@/lib/format';
 
 /** Sends a form once, and keeps its error next to it. */
-function useSubmit(work: (form: FormData) => Promise<void>) {
+export function useSubmit(work: (form: FormData) => Promise<void>) {
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const onSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();

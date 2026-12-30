@@ -178,3 +178,18 @@ Built 2026-12-28, still to be proven on the live portal:
 - An approval covers exactly one letter: any edit to the four details, or a new scan, needs a new look.
 - Arabic country names come from the portal's own nationality list. A country missing from it (for example Pakistan) has no filled letter: the operator adds it by hand.
 - Portal dialogs are `position: fixed`, which the old check could not see. Fixed for all steps.
+
+## Agency accounts (accepted by the client 2026-12-30)
+Replaces the client's Excel sheet for travel agencies. The client's requirements document is the scope; what follows is how it was built.
+- **Off by default, per company.** Genie stored no passport details before this. Only a company that agreed gets it, through a switch in the admin portal that is written to the audit log.
+- Client portal: the same site and login as the admin portal. The role decides what opens. Every ledger request refuses `genie_admin`, so Galamane staff cannot see passengers or accounts.
+- One function: `GET /api/company?ledger=…` and `POST /api/company`, because of the 12-function limit. The code is in `lib/ledger.ts`.
+- Tables: `agencies`, `passengers`, `ledger_entries`, `ledger_changes`, `ledger_settings`, and the column `orgs.ledger`. Run `db:push` **before** deploying, or every request that reads a company fails.
+- Amounts are whole numbers of the smallest unit (paise, baisa), never decimals.
+- An opening balance is an entry too, so it is corrected and kept in the history like any other. It cannot be cancelled, only set to zero.
+- "One active charge per passenger" is a unique index, so two people cannot bill the same passenger at once. New entries carry an id from the browser, so a repeated request is saved once.
+- Reading the same passport again within a day updates the first entry in the log.
+- The charge and the statement keep the passenger's details as billed. Corrections change the charge, not the log.
+- The PDF and Excel files are made in the browser from the numbers on the screen. Cancelled entries are left out of both.
+
+The client's six answers were not filled in on the document we received, so our suggestions are built in: one currency (INR until changed), operators may record payments, passengers without an agency are marked No charge, statement header with name, logo, address and bank details, 90 days, and the opening date chosen per agency. **Confirm the currency before the first amount is recorded.**

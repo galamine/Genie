@@ -4,6 +4,7 @@ Genie reads a passport once and fills visa portal forms. Version 1 covers the **
 
 - **Chrome extension** (`apps/extension`): side panel with login, upload of the front page (and the last page, if there is one), a review screen (verified / review / flagged), and a **Fill** button for the portal page that is open.
 - **API** (`apps/api`): Vercel Functions. Login, passport extraction with Gemini and MRZ check-digit verification, usage log, telemetry, version kill switch.
+- **Agency accounts** (optional, per company): each visa is charged to a travel agency, payments are subtracted, and statements download as PDF or Excel.
 - **Shared profile** (`packages/profile`): portal-neutral passport schema (ISO dates, ISO3 countries).
 
 The full plan and decisions are in [docs/PLAN.md](docs/PLAN.md).
@@ -14,7 +15,7 @@ The full plan and decisions are in [docs/PLAN.md](docs/PLAN.md).
 
 ```
 apps/api/            Vercel Functions: api/auth/login, api/extract, api/health, api/telemetry, api/company, api/admin
-apps/portal/         admin portal (React, Tailwind, shadcn/ui). Builds into apps/api/public, which is git-ignored
+apps/portal/         admin portal, and the companies' agency accounts in src/accounts (React, Tailwind, shadcn/ui). Builds into apps/api/public, which is git-ignored
 apps/api/lib/        gemini.ts (extraction), verify.ts (MRZ + rules), schema.ts (Drizzle), http.ts
 apps/api/scripts/    user-add.ts (create users), extract-sample.ts (try Gemini on local scans)
 apps/extension/src/  panel/ (Preact UI), content/ (fill engine), portals/oman-evisa.ts (field map)
@@ -51,7 +52,7 @@ To work on the portal: run `npm run dev -w @genie/api` and, in a second terminal
 
 ### Companies, people and invite codes
 
-The **admin portal** is the home page of the API address. Only a Genie admin can sign in. It never shows passport data, because none is stored.
+The **admin portal** is the home page of the API address. A Genie admin sees the pages below. A company with agency accounts signs in at the same address and sees only its own accounts. The admin pages never show passengers or accounts.
 
 | Page | What it is for |
 |---|---|
@@ -73,6 +74,23 @@ node --env-file=apps/api/.env --import tsx apps/api/scripts/user-role.ts --email
 Everyone can change their own password: in the portal's menu, or in the extension under **Settings** (the sliders icon). That signs out all their other devices.
 
 To add a customer: portal → **New invite code** → send the code. In the extension they choose **Have an invite code? Sign up**. For a new company, the first person gives the company name and becomes its admin; everyone after that joins as an operator. After signing in, the admin is asked to complete the company profile. They can press **Later**, and change it any time under **Settings**. Codes last 7 days and are shown once.
+
+### Agency accounts
+
+Off for every company until you turn them on: admin portal → **Companies** → the company → **Turn on accounts**. Do that only after the company has agreed that Genie keeps each passenger's name, passport number and nationality. Then its people sign in at the API address with their extension login.
+
+| Page | What it is for |
+|---|---|
+| **Agencies** | What each agency owes. The admin adds agencies here, with an opening balance |
+| **One agency** | The statement for any period, PDF and Excel, charges, payments, corrections |
+| **Passport log** | Every passport read, as Not billed, Billed or No charge |
+| **Statement details** (admin) | Logo, address, bank details and currency |
+
+- In the extension, the **Agency account** card is on the Fill step, under the portal pages.
+- Operators add charges and payments. Only the company admin corrects or cancels an entry, or changes agencies.
+- Set the currency before the first amount (the default is INR). After that it cannot be changed.
+- Moving from Excel: add each agency with what it owes and the date of the move. Then check each balance against the sheet.
+- Passengers who were never billed are removed after 90 days. A daily Vercel cron job (`vercel.json`) does this, and so does every passport read.
 
 ### A company's sponsor letter
 
@@ -136,12 +154,14 @@ Genie also runs on `file:///` pages. In `chrome://extensions` → Genie → **De
 |---|---|
 | `npm test` | MRZ / verification rules (Vitest), and the fill engine filling the anonymised step 1 and 2 pages and attaching files on step 3 in headless Chromium |
 | `npm run build -w @genie/portal`, then `npx tsx apps/api/test/portal-smoke.ts samples` | Drives the built admin portal in Chromium with an in-memory database |
-| `npm run smoke` | Loads the built extension in Chromium and drives the panel with a mocked API: signup, company form, settings, login, upload, extract, review, edits, fill, sponsor letter, attach, reload, new applicant |
+| the same build, then `npx tsx apps/api/test/accounts-smoke.ts samples` | Drives a company's agency accounts the same way, and saves a statement as PDF and Excel |
+| `npm run smoke` | Loads the built extension in Chromium and drives the panel with a mocked API: signup, company form, settings, login, upload, extract, review, edits, fill, sponsor letter, attach, visa charge, reload, new applicant |
 | `npm run fixtures -w @genie/extension -- <step1.html> <step2.html> <step3.html>` | Rebuilds the fixtures from saved portal pages. It removes all values and **refuses to write** if any original value is still present |
 
 ## Privacy
 
 - Passport images are processed in memory and are never stored. The usage log and telemetry hold **no personal data**: only counts, field ids and outcomes. The sponsor letter is filled in the browser, so the filled letter never reaches Genie's server.
+- Only for a company with **agency accounts** on, Genie stores three details of each passenger: name, passport number and nationality. Only that company's people can see them, not Galamane staff in the portal. Never-billed passengers are removed after 90 days; billed ones stay in the accounts.
 - Applicant data lives in `chrome.storage.session` (cleared when the browser closes). The login token lives in `chrome.storage.local` for 7 days.
 - Secrets live only in Vercel environment variables, never in the repo or the extension.
 - **Never commit** real saved portal pages or passport scans. `samples/`, `fixtures-private/` and `*.private.html` are git-ignored.
@@ -152,4 +172,5 @@ Genie also runs on `file:///` pages. In `chrome://extensions` → Genie → **De
 - Attaching on step 3 has not been tried on the live portal yet: the saved page does not include the portal's upload script.
 - The "(only in arabic)" name fields get Latin text, which the portal accepts for Indian passports. Arabic transliteration for other nationalities comes later.
 - The character rules for name and place fields are conservative (letters and spaces) until the portal's `validations.js` is confirmed.
+- The PDF statement's font has no Arabic letters. An agency name or address in Arabic shows as empty boxes in the PDF, but is right on screen and in Excel.
 - Forgot-password arrives with the final build. Until then, run `user-add.ts` again for a new password.

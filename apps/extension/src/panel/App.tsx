@@ -10,6 +10,7 @@ import { GenieError, toGenieError } from './errors';
 import { Icon, SparkGlyph, Wordmark } from './icons';
 import { compressImage } from './image';
 import { applyEdit, blockers, canConfirm, contactReady, effectiveStatus, pageState, pageValues, startView, surnameChoice, type PageState, type UiStatus, type View } from './logic';
+import { isBilled, LedgerCard, passengerOf } from './Ledger';
 import { letterKey, letterValues, renderLetter, type LetterValues } from './letter';
 import { Login } from './Login';
 import { PasswordCard } from './Password';
@@ -84,8 +85,8 @@ export function App() {
     api.health(settings.apiUrl).then((h) => setUpdateRequired(api.versionLt(VERSION, h.minExtensionVersion) ? h.minExtensionVersion : null)).catch(() => {});
   }, [settings?.apiUrl]);
 
-  // Saving the profile replies without the limit, so the last known value is kept.
-  const keepOrg = (info: CompanyInfo) => setOrg((cur) => { const next = { limitReached: cur?.limitReached, ...info }; saveCompanyInfo(next); return next; });
+  // Saving the profile replies without the limit and accounts, so the last known values are kept.
+  const keepOrg = (info: CompanyInfo) => setOrg((cur) => { const next = { limitReached: cur?.limitReached, ledger: cur?.ledger, ...info }; saveCompanyInfo(next); return next; });
   const tokenRef = useRef(auth?.token); tokenRef.current = auth?.token;
   /** Loads the company again, mainly to learn whether the monthly limit is reached. Dropped if the person logged out meanwhile. */
   const reloadOrg = async () => {
@@ -156,11 +157,12 @@ export function App() {
   };
   const newApplicant = () => {
     const name = [a.profile?.givenNames, a.profile?.surname].filter(Boolean).join(' ') || 'this applicant';
-    setAsk({ title: 'Start a new applicant?', confirm: 'Start new', danger: true, body: `This clears the data for ${name}.`, run: () => { dropFill(); update(EMPTY_APPLICANT); setView(0); setError(null); reloadOrg().catch(() => {}); } });
+    const unbilled = org?.ledger && a.profile && !isBilled(a) ? ' They are not billed yet. You can still do that in the portal.' : '';
+    setAsk({ title: 'Start a new applicant?', confirm: 'Start new', danger: true, body: `This clears the data for ${name}.${unbilled}`, run: () => { dropFill(); update(EMPTY_APPLICANT); setView(0); setError(null); reloadOrg().catch(() => {}); } });
   };
   const reupload = () => setAsk({
     title: 'Read the passport again?', confirm: 'Start over', danger: true, body: 'The details and your edits will be replaced. The images are kept.',
-    run: () => { dropFill(); update({ ...a, result: null, profile: null, status: {}, confirmed: [], fills: undefined, letterOk: undefined }); setView(0); },
+    run: () => { dropFill(); update({ ...a, result: null, profile: null, status: {}, confirmed: [], fills: undefined, letterOk: undefined, charge: undefined }); setView(0); },
   });
   const setImage = async (k: 'front' | 'last', file: Blob | undefined) => {
     if (!file) return;
@@ -179,7 +181,7 @@ export function App() {
     try {
       const r = await api.extract(settings.apiUrl, auth.token, a.images.front, a.images.last, adapter.id);
       if (read !== readRef.current) return;
-      update({ ...a, extra: a.extra.phone ? a.extra : { ...a.extra, phoneCode: tripDefaults(settings, org).phoneCode }, result: r, profile: r.profile, status: r.status, confirmed: [], fills: undefined, letterOk: undefined });
+      update({ ...a, extra: a.extra.phone ? a.extra : { ...a.extra, phoneCode: tripDefaults(settings, org).phoneCode }, result: r, profile: r.profile, status: r.status, confirmed: [], fills: undefined, letterOk: undefined, charge: undefined });
       setRevealing(true);
       reloadOrg().catch(() => {}); // this read may have been the last one of the month
     } catch (e) {
@@ -226,6 +228,8 @@ export function App() {
       setA((cur) => { const next = { ...cur, fills: { ...cur.fills, [step.key]: { items, end, values } } }; saveApplicant(next); return next; });
       setLive(null);
     }
+    const logged = a.result?.passenger, who = passengerOf(a);
+    if (org?.ledger && logged && who && !isBilled(a)) void api.updatePassenger(settings.apiUrl, auth.token, logged.id, who);
     api.telemetry(settings.apiUrl, auth.token, { portal: adapter.id, step: step.key, extensionVersion: VERSION, results: items.map((i) => ({ field: i.id, outcome: i.outcome })) });
   };
   const doScan = async () => {
@@ -393,6 +397,8 @@ export function App() {
             {pages.map((p) => <PageCard title={p.spec.title} docs={!!p.spec.docs} total={p.spec.docs?.length ?? p.spec.fields.length} here={p.here} state={p.state} fill={live?.step === p.spec.key ? { items: live.items } : p.fill} running={live?.step === p.spec.key}>
               {p.spec.docs && p.here && <LetterCheck state={letterState} url={letterUrl} values={letterFor} approved={letterApproved} gaps={letterGaps.map((k) => FIELD_LABELS[k === 'name' ? 'givenNames' : k])} onRetry={loadLetter} onApprove={(ok) => update({ ...a, letterOk: ok ? wantedLetter! : undefined })} />}
             </PageCard>)}
+            {org?.ledger && <LedgerCard key={a.result?.passenger?.id} a={a} flagged={counts.flagged > 0} apiUrl={settings.apiUrl} token={auth.token} onError={handleApiError}
+              onCharged={(charge) => setA((cur) => { if (cur.result !== a.result) return cur; const next = { ...cur, charge }; saveApplicant(next); return next; })} />}
             <p class="tiny" style={{ margin: '10px 6px 0' }}>Complete the other portal pages by hand.</p>
           </section>
         )}

@@ -7,7 +7,7 @@ import { signIn } from '@/lib/api';
 
 export function Login() {
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  useEffect(() => { document.title = 'Genie admin'; }, []);
+  useEffect(() => { document.title = 'Genie'; }, []);
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
@@ -18,8 +18,8 @@ export function Login() {
     <main className="grid min-h-dvh place-items-center p-4">
       <div className="w-full max-w-sm rounded-2xl border bg-card p-6">
         <img src="/genie-wordmark.svg" alt="genie" className="h-11" />
-        <h1 className="mt-4">Admin portal</h1>
-        <p className="mt-1 mb-5 text-muted-foreground">For Galamane staff</p>
+        <h1 className="mt-4">Sign in to Genie</h1>
+        <p className="mt-1 mb-5 text-muted-foreground">For visa companies and Galamane staff</p>
         {error && <ErrorNote>{error}</ErrorNote>}
         <form className="grid gap-4" onSubmit={submit}>
           <div className="grid gap-2"><Label htmlFor="email">Email</Label><Input id="email" name="email" type="email" autoComplete="username" required /></div>

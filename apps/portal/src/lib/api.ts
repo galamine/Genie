@@ -4,13 +4,18 @@ import { toast } from 'sonner';
 
 // ---- Session. In sessionStorage, so it is gone when the tab closes. ----
 const TOKEN = 'genie-admin-token', WHO = 'genie-admin-user';
+interface Me { name: string | null; email: string; role: Role; org: string | null; ledger?: boolean }
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((l) => l());
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 
-export const signedIn = () => sessionStorage.getItem(TOKEN) !== null;
+export const signedIn = () => sessionStorage.getItem(TOKEN) !== null && me() !== null;
 export const useSignedIn = () => useSyncExternalStore(subscribe, signedIn);
-export const whoAmI = () => sessionStorage.getItem(WHO) ?? 'Admin';
+const me = (): Me | null => { try { return JSON.parse(sessionStorage.getItem(WHO) ?? 'null'); } catch { return null; } };
+export const whoAmI = () => me()?.name || me()?.email || 'Admin';
+/** What to show. The server checks every request by itself. */
+export const isStaff = () => me()?.role === 'genie_admin';
+export const isCompanyAdmin = () => me()?.role === 'org_admin';
 export function signOut() { sessionStorage.removeItem(TOKEN); sessionStorage.removeItem(WHO); changed(); }
 export const setToken = (token: string) => sessionStorage.setItem(TOKEN, token);
 
@@ -32,16 +37,16 @@ export async function api<T = unknown>(path: string, method = 'GET', body?: unkn
 }
 
 export async function signIn(email: string, password: string) {
-  const r = await api<{ token: string; user: { name: string | null; email: string; role: string } }>('/api/auth/login', 'POST', { email, password });
-  if (r.user.role !== 'genie_admin') throw new ApiError('This portal is for Galamane staff. Use the Genie extension instead.');
+  const r = await api<{ token: string; user: Me }>('/api/auth/login', 'POST', { email, password });
+  if (r.user.role !== 'genie_admin' && !r.user.ledger) throw new ApiError('Agency accounts are not turned on for your company. Ask Galamane, or use the Genie extension.');
   setToken(r.token);
-  sessionStorage.setItem(WHO, r.user.name || r.user.email);
+  sessionStorage.setItem(WHO, JSON.stringify(r.user));
   changed();
 }
 
 // ---- Data ----
 export interface Company {
-  id: string; name: string; active: boolean; monthlyCap: number | null; createdAt: string; country: string | null; contactName: string | null;
+  id: string; name: string; active: boolean; ledger: boolean; monthlyCap: number | null; createdAt: string; country: string | null; contactName: string | null;
   phone: string | null; email: string | null; licenceNo: string | null; users: number; readsThisMonth: number; failedThisMonth: number; lastRead: string | null;
 }
 export type Role = 'genie_admin' | 'org_admin' | 'operator';
@@ -65,7 +70,7 @@ export interface Read {
   portal: string; orgId: string | null; company: string | null; person: string | null; email: string;
 }
 export interface Change {
-  id: string; createdAt: string; action: 'company.limit' | 'company.active' | 'user.role' | 'user.active' | 'invite.create' | 'invite.cancel';
+  id: string; createdAt: string; action: 'company.limit' | 'company.active' | 'company.ledger' | 'user.role' | 'user.active' | 'invite.create' | 'invite.cancel';
   subject: string; before: unknown; after: unknown; orgId: string | null; company: string | null; actor: string | null; actorEmail: string;
 }
 interface Paged<T> { rows: T[]; total: number; pageSize: number }

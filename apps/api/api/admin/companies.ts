@@ -6,16 +6,16 @@ import { handle, HttpError, json, preflight, readBody, requireAdmin } from '../.
 
 export const OPTIONS = preflight;
 
-const Patch = z.object({ id: z.uuid(), active: z.boolean().optional(), monthlyCap: z.number().int().min(0).max(1_000_000).nullable().optional() }).strict()
-  .refine((p) => p.active !== undefined || p.monthlyCap !== undefined);
+const Patch = z.object({ id: z.uuid(), active: z.boolean().optional(), ledger: z.boolean().optional(), monthlyCap: z.number().int().min(0).max(1_000_000).nullable().optional() }).strict()
+  .refine((p) => p.active !== undefined || p.ledger !== undefined || p.monthlyCap !== undefined);
 
-/** Every company with its team size and passport reads. Counts only: no passport data exists to show. */
+/** Every company with its team size and passport reads. Counts only: a company's passengers and accounts are never shown here. */
 export const GET = handle(async (req) => {
   await requireAdmin(req);
   const { orgs } = schema;
   const month = sql`date_trunc('month', now() at time zone 'utc') at time zone 'utc'`;
   const companies = await db().select({
-    id: orgs.id, name: orgs.name, active: orgs.active, monthlyCap: orgs.monthlyCap, createdAt: orgs.createdAt,
+    id: orgs.id, name: orgs.name, active: orgs.active, ledger: orgs.ledger, monthlyCap: orgs.monthlyCap, createdAt: orgs.createdAt,
     country: orgs.country, contactName: orgs.contactName, phone: orgs.phone, email: orgs.email, licenceNo: orgs.licenceNo,
     users: sql<number>`(select count(*)::int from users u where u.org_id = "orgs"."id")`,
     readsThisMonth: sql<number>`(select count(*)::int from extractions e where e.org_id = "orgs"."id" and e.ok and e.created_at >= ${month})`,
