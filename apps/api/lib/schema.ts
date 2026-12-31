@@ -146,13 +146,15 @@ export const agencies = pgTable('agencies', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex('agencies_name').on(t.orgId, sql`lower(${t.name})`)]);
 
-/** The passport log. These three details and nothing else. Removed after 90 days if never billed. */
+/** The passport log. These three details and nothing else. Removed after 90 days if never billed, or 30 days while only read. */
 export const passengers = pgTable('passengers', {
   id: uuid('id').primaryKey().defaultRandom(),
   orgId: uuid('org_id').notNull().references(() => orgs.id),
   name: text('name'),
   passportNumber: text('passport_number'),
   nationality: text('nationality'),
+  /** Read by an extension that reports fills, and not filled, billed or marked since. False for older extensions, so a real visa is never hidden. */
+  readOnly: boolean('read_only').notNull().default(false),
   /** Set = marked "No charge". */
   noChargeAt: timestamp('no_charge_at', { withTimezone: true }),
   noChargeBy: uuid('no_charge_by').references(() => users.id),

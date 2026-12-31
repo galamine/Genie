@@ -44,6 +44,8 @@ export interface PortalAdapter {
   name: string;
   hostMatch: (url: string) => boolean;
   steps: StepSpec[];
+  /** Once this field is filled, the applicant counts as a real application, not a test read. */
+  startedBy: { step: string; field: string };
 }
 
 export type FillOutcome = 'filled' | 'not_found' | 'rejected' | 'no_option' | 'skipped';

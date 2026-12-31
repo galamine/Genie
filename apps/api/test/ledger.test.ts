@@ -40,7 +40,7 @@ let n = 0;
 const charge = (agencyId: string, more: object = {}) => ({ do: 'addCharge', id: uuid(), passengerId: null, agencyId, amount: 850_000, date: day(), name: 'RAVI SAMPLE', passportNumber: `X${1000 + n++}`, nationality: 'IND', ...more });
 const payment = (agencyId: string, more: object = {}) => ({ do: 'addPayment', id: uuid(), agencyId, amount: 1_000_000, date: day(), mode: 'Cash', note: '', ...more });
 
-async function readPassport(token: string, passportNumber: string | null, givenNames = 'RAVI') {
+async function readPassport(token: string, passportNumber: string | null, givenNames = 'RAVI', query = '') {
   read.mockResolvedValue({
     raw: { images: [{ index: 0, page_type: 'data_page' }], data_page: { passport_number: 'X1', mrz_line2: 'X' } },
     verified: { profile: { givenNames, surname: 'SAMPLE', passportNumber, nationality: 'IND', dateOfBirth: '1990-01-01', motherName: 'SECRET' }, status: {}, warnings: [], mrz: { present: true, checkDigitsValid: true } },
@@ -48,7 +48,7 @@ async function readPassport(token: string, passportNumber: string | null, givenN
   });
   const form = new FormData();
   form.append('front', new File(['x'], 'front.jpg', { type: 'image/jpeg' }));
-  const res = await extract.POST(new Request('http://test/?portal=t', { method: 'POST', body: form, headers: { authorization: `Bearer ${token}` } }));
+  const res = await extract.POST(new Request(`http://test/?portal=t${query}`, { method: 'POST', body: form, headers: { authorization: `Bearer ${token}` } }));
   return (await res.json()) as any;
 }
 
@@ -223,10 +223,10 @@ describe('corrections', () => {
 describe('passport log', () => {
   const find = async (number: string) => (await get(`passengers&search=${number}`)).rows;
 
-  it('a read appears as Not billed, with three details only, and becomes Billed', async () => {
+  it('a read from an older extension appears as Not billed, with three details only, and becomes Billed', async () => {
     const id = await newAgency('Log'), before = (await get('agencies')).unbilled;
     const { passenger } = await readPassport(operator, 'l 100-1');
-    expect(passenger).toEqual({ id: expect.any(String), billed: false });
+    expect(passenger).toEqual({ id: expect.any(String), billed: false, filled: true });
     expect((await get('agencies')).unbilled).toBe(before + 1);
     expect(await find('L1001')).toEqual([expect.objectContaining({ id: passenger.id, name: 'RAVI SAMPLE', nationality: 'IND', status: 'unbilled', readBy: 'Omar' })]);
     expect(JSON.stringify(await testDb.select().from(schema.passengers))).not.toMatch(/SECRET|1990/);
@@ -280,6 +280,54 @@ describe('passport log', () => {
     expect((await readPassport(operator, 'A1')).passenger.id).not.toBe(first.passenger.id);
     // Two unreadable numbers are two passengers.
     expect((await readPassport(operator, null)).passenger.id).not.toBe((await readPassport(operator, null)).passenger.id);
+  });
+
+  const readNew = async (number: string, name?: string) => (await readPassport(operator, number, name, '&fills=1')).passenger;
+  const status = async (number: string) => (await find(number)).map((p: any) => p.status);
+  const reads = async (number: string, view: string) => (await get(`passengers&status=${view}&search=${number}`)).total;
+
+  it('a read is Read only and not counted until the portal is filled, and never goes back', async () => {
+    const before = (await get('agencies')).unbilled, first = await readNew('F1');
+    expect(first).toEqual({ id: expect.any(String), billed: false, filled: false });
+    expect(await status('F1')).toEqual(['read']);
+    expect([await reads('F1', 'read'), await reads('F1', 'unbilled'), (await get('agencies')).unbilled]).toEqual([1, 0, before]);
+    expect(await readNew('F1')).toEqual(first);
+    // Edits alone do not count, and another company cannot fill it.
+    await post(operator, { do: 'updatePassenger', id: first.id, name: 'RAVI S', passportNumber: 'F1', nationality: 'IND' });
+    expect((await post(stranger, { do: 'filled', id: first.id })).body.code).toBe('ENTRY_GONE');
+    expect((await post(staff, { do: 'filled', id: first.id })).body.code).toBe('NOT_ALLOWED');
+    expect(await status('F1')).toEqual(['read']);
+    for (let i = 0; i < 2; i++) expect((await post(operator, { do: 'filled', id: first.id })).body).toEqual({ saved: true });
+    expect([await reads('F1', 'read'), await reads('F1', 'unbilled'), (await get('agencies')).unbilled]).toEqual([0, 1, before + 1]);
+    expect(await readNew('F1')).toEqual({ ...first, filled: true });
+    expect(await status('F1')).toEqual(['unbilled']);
+  });
+
+  it('a second read by an older extension moves Read only to Not billed', async () => {
+    const { id } = await readNew('F2');
+    expect((await readPassport(operator, 'F2')).passenger).toEqual({ id, billed: false, filled: true });
+    expect(await status('F2')).toEqual(['unbilled']);
+  });
+
+  it('a Read only passenger can be billed or marked No charge, and undoing either leaves Not billed', async () => {
+    const agency = await newAgency('Read only'), a = await readNew('F3'), b = await readNew('F4');
+    expect((await post(operator, charge(agency, { passengerId: a.id, passportNumber: 'F3' }))).body.saved).toBe(true);
+    expect(await status('F3')).toEqual(['billed']);
+    await post(admin, { do: 'cancel', id: (await get(`statement&agency=${agency}`)).rows[0].id, reason: 'Wrong' });
+    await post(operator, { do: 'noCharge', id: b.id, on: true });
+    expect(await status('F4')).toEqual(['free']);
+    await post(operator, { do: 'noCharge', id: b.id, on: false });
+    expect([await status('F3'), await status('F4')]).toEqual([['unbilled'], ['unbilled']]);
+  });
+
+  it('removes Read only passengers after 30 days, and keeps filled and marked ones for 90', async () => {
+    const ids = [];
+    for (const number of ['KEEP1', 'KEEP2', 'KEEP3', 'KEEP4']) ids.push((await readNew(number)).id);
+    await post(operator, { do: 'filled', id: ids[1] }); await post(operator, { do: 'noCharge', id: ids[2], on: true });
+    const age = (days: number, who: string) => testDb.update(schema.passengers).set({ createdAt: sql`now() - ${`${days} days`}::interval` }).where(eq(schema.passengers.id, who));
+    await age(31, ids[0]); await age(31, ids[1]); await age(31, ids[2]); await age(29, ids[3]);
+    await health.GET(new Request('http://test/', { headers: { 'user-agent': 'vercel-cron/1.0' } }));
+    expect((await find('KEEP')).map((p: any) => p.passportNumber).sort()).toEqual(['KEEP2', 'KEEP3', 'KEEP4']);
   });
 
   it('removes passengers who were never billed after 90 days, and keeps the others', async () => {

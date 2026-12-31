@@ -11,7 +11,7 @@ import { CURRENCY_CODES, MAX_AMOUNT, PAYMENT_MODES, type Profile } from './profi
  * history row (Neon over HTTP has no interactive transactions).
  */
 const { agencies, ledgerChanges, ledgerEntries: entries, ledgerSettings, orgs, passengers, users } = schema;
-const KEEP_DAYS = 90, REPEAT_DAYS = 30, MAX_IMPORT = 500;
+const KEEP_DAYS = 90, KEEP_READ_DAYS = 30, REPEAT_DAYS = 30, MAX_IMPORT = 500;
 
 /** The company's own people only. Galamane staff are refused, even when they belong to a company. */
 async function requireLedger(req: Request) {
@@ -33,29 +33,30 @@ const cleanNumber = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 /**
  * Adds a passport to the log after a read. Reading the same passport again within a day updates the first entry,
- * so a second try does not look like a second passenger.
+ * so a second try does not look like a second passenger. `reportsFills`: this extension says when it fills the portal,
+ * so the passenger is Read only until then. A passenger that is past that never goes back to it.
  */
-export async function logPassenger(orgId: string, userId: string, p: Profile): Promise<{ id: string; billed: boolean }> {
+export async function logPassenger(orgId: string, userId: string, p: Profile, reportsFills: boolean): Promise<{ id: string; billed: boolean; filled: boolean }> {
   await removeUnbilled();
   const name = [p.givenNames, p.surname].filter(Boolean).join(' ') || null, number = cleanNumber(p.passportNumber ?? '') || null;
   const { rows } = await db().execute(sql`
     with recent as (
-      select id from passengers where org_id = ${orgId}::uuid and passport_number = ${number}::text and created_at > now() - interval '1 day'
+      select id, read_only and ${reportsFills}::boolean as read_only from passengers where org_id = ${orgId}::uuid and passport_number = ${number}::text and created_at > now() - interval '1 day'
       order by created_at desc limit 1
     ),
     billed as (select 1 from ledger_entries where passenger_id in (select id from recent) and kind = 'charge' and cancelled_at is null),
-    updated as (update passengers set name = ${name}::text, nationality = ${p.nationality}::text where id in (select id from recent) and not exists (select 1 from billed)),
+    updated as (update passengers set name = ${name}::text, nationality = ${p.nationality}::text, read_only = read_only and ${reportsFills}::boolean where id in (select id from recent) and not exists (select 1 from billed)),
     added as (
-      insert into passengers (org_id, name, passport_number, nationality, created_by)
-      select ${orgId}::uuid, ${name}::text, ${number}::text, ${p.nationality}::text, ${userId}::uuid where not exists (select 1 from recent) returning id
+      insert into passengers (org_id, name, passport_number, nationality, read_only, created_by)
+      select ${orgId}::uuid, ${name}::text, ${number}::text, ${p.nationality}::text, ${reportsFills}::boolean, ${userId}::uuid where not exists (select 1 from recent) returning id, read_only
     )
-    select id, exists (select 1 from billed) as billed from recent union all select id, false from added`);
-  return rows[0] as { id: string; billed: boolean };
+    select id, exists (select 1 from billed) as billed, not read_only as filled from recent union all select id, false, not read_only from added`);
+  return rows[0] as { id: string; billed: boolean; filled: boolean };
 }
 
-/** Passengers who were never billed go after 90 days, in every company. Runs daily (api/health.ts) and on every read. */
+/** Passengers who were never billed go after 90 days, or 30 if they were only read, in every company. Runs daily (api/health.ts) and on every read. */
 export async function removeUnbilled() {
-  await db().execute(sql`delete from passengers p where p.created_at < now() - ${`${KEEP_DAYS} days`}::interval and not exists (select 1 from ledger_entries e where e.passenger_id = p.id)`);
+  await db().execute(sql`delete from passengers p where p.created_at < now() - case when p.read_only then ${`${KEEP_READ_DAYS} days`}::interval else ${`${KEEP_DAYS} days`}::interval end and not exists (select 1 from ledger_entries e where e.passenger_id = p.id)`);
 }
 
 // ---- Reading ----
@@ -63,7 +64,7 @@ export async function removeUnbilled() {
 const day = z.iso.date();
 const Query = z.discriminatedUnion('ledger', [
   z.object({ ledger: z.literal('agencies') }).strict(),
-  z.object({ ledger: z.literal('passengers'), page: z.coerce.number().int().min(0).max(10_000).default(0), size: z.coerce.number().int().min(1).max(100).default(50), status: z.enum(['unbilled', 'billed', 'free']).optional(), search: z.string().max(100).optional() }).strict(),
+  z.object({ ledger: z.literal('passengers'), page: z.coerce.number().int().min(0).max(10_000).default(0), size: z.coerce.number().int().min(1).max(100).default(50), status: z.enum(['unbilled', 'read', 'billed', 'free']).optional(), search: z.string().max(100).optional() }).strict(),
   z.object({ ledger: z.literal('statement'), agency: z.uuid(), from: day.optional(), to: day.optional() }).strict(),
   z.object({ ledger: z.literal('changes'), agency: z.uuid() }).strict(),
   z.object({ ledger: z.literal('settings') }).strict(),
@@ -87,7 +88,7 @@ export async function readLedger(req: Request): Promise<unknown> {
 }
 
 const activeCharge = and(eq(entries.passengerId, passengers.id), eq(entries.kind, 'charge'), isNull(entries.cancelledAt));
-const unbilled = and(isNull(entries.id), isNull(passengers.noChargeAt));
+const waiting = and(isNull(entries.id), isNull(passengers.noChargeAt)), unbilled = and(waiting, eq(passengers.readOnly, false)), onlyRead = and(waiting, passengers.readOnly);
 /** Sums and counts arrive as text from one driver and as numbers from another. */
 const total = (of: SQL) => sql`coalesce(${of}, 0)`.mapWith(Number);
 const sumOf = (kind: schema.EntryKind) => total(sql`sum(${entries.amount}) filter (where ${entries.kind} = ${kind})`);
@@ -108,7 +109,7 @@ async function currencyOf(orgId: string) {
 }
 
 async function listAgencies(orgId: string) {
-  const [rows, currency, [waiting]] = await Promise.all([
+  const [rows, currency, [toBill]] = await Promise.all([
     db().select({
       ...agencyFields,
       visas: total(sql`count(${entries.id}) filter (where ${entries.kind} = 'charge')`),
@@ -118,7 +119,7 @@ async function listAgencies(orgId: string) {
     currencyOf(orgId),
     db().select({ n: total(sql`count(*)`) }).from(passengers).leftJoin(entries, activeCharge).where(and(eq(passengers.orgId, orgId), unbilled)),
   ]);
-  return { currency, unbilled: waiting.n, agencies: rows.map((a) => ({ ...a, balance: a.opening + a.charged - a.paid })) };
+  return { currency, unbilled: toBill.n, agencies: rows.map((a) => ({ ...a, balance: a.opening + a.charged - a.paid })) };
 }
 
 async function listPassengers(orgId: string, q: Q<'passengers'>) {
@@ -130,13 +131,13 @@ async function listPassengers(orgId: string, q: Q<'passengers'>) {
   };
   const where = and(
     eq(passengers.orgId, orgId),
-    q.status === 'unbilled' ? unbilled : q.status === 'billed' ? sql`${entries.id} is not null` : q.status === 'free' ? and(isNull(entries.id), sql`${passengers.noChargeAt} is not null`) : undefined,
+    q.status === 'unbilled' ? unbilled : q.status === 'read' ? onlyRead : q.status === 'billed' ? sql`${entries.id} is not null` : q.status === 'free' ? and(isNull(entries.id), sql`${passengers.noChargeAt} is not null`) : undefined,
     q.search ? sql`position(lower(${q.search.trim()}) in lower(concat_ws(' ', ${shown.name}, ${shown.passportNumber}))) > 0` : undefined,
   );
   const [rows, [{ n }], currency] = await Promise.all([
     db().select({
       id: passengers.id, createdAt: passengers.createdAt, ...shown, readBy: sql<string>`coalesce(${users.name}, ${users.email})`,
-      status: sql<'billed' | 'free' | 'unbilled'>`case when ${entries.id} is not null then 'billed' when ${passengers.noChargeAt} is not null then 'free' else 'unbilled' end`,
+      status: sql<'billed' | 'free' | 'read' | 'unbilled'>`case when ${entries.id} is not null then 'billed' when ${passengers.noChargeAt} is not null then 'free' when ${passengers.readOnly} then 'read' else 'unbilled' end`,
       agencyId: entries.agencyId, agency: agencies.name, amount: entries.amount,
     }).from(passengers).innerJoin(users, eq(users.id, passengers.createdBy)).leftJoin(entries, activeCharge).leftJoin(agencies, eq(agencies.id, entries.agencyId))
       .where(where).orderBy(desc(passengers.createdAt), desc(passengers.id)).limit(q.size).offset(q.page * q.size),
@@ -237,6 +238,7 @@ const Change = z.discriminatedUnion('do', [
   z.object({ do: z.literal('addCharge'), id: z.uuid(), passengerId: z.uuid().nullable(), repeatOk: z.boolean().default(false), ...charge }).strict(),
   z.object({ do: z.literal('addPayment'), id: z.uuid(), ...payment }).strict(),
   z.object({ do: z.literal('updatePassenger'), id: z.uuid(), ...person }).strict(),
+  z.object({ do: z.literal('filled'), id: z.uuid() }).strict(),
   z.object({ do: z.literal('noCharge'), id: z.uuid(), on: z.boolean() }).strict(),
   z.object({ do: z.literal('addAgency'), name: text(120), ...terms, opening: z.object(opening).strict() }).strict(),
   z.object({ do: z.literal('importAgencies'), agencies: z.array(z.object({ name: text(120), ...opening }).strict()).min(1).max(MAX_IMPORT) }).strict(),
@@ -259,6 +261,7 @@ export async function changeLedger(req: Request): Promise<unknown> {
       case 'addCharge': return await addCharge(who, c);
       case 'addPayment': await addPayment(who, c); break;
       case 'updatePassenger': await updatePassenger(who, c); break;
+      case 'filled': await markFilled(who, c); break;
       case 'noCharge': await setNoCharge(who, c); break;
       case 'addAgency': await addAgency(who, c); break;
       case 'importAgencies': await importAgencies(who, c); break;
@@ -305,7 +308,7 @@ async function addCharge({ orgId, userId }: Who, c: C<'addCharge'>) {
       on conflict (id) do nothing returning passenger_id
     ),
     billed as (
-      update passengers p set name = ${c.name}::text, passport_number = ${c.passportNumber}::text, nationality = ${c.nationality}::text, no_charge_at = null, no_charge_by = null
+      update passengers p set name = ${c.name}::text, passport_number = ${c.passportNumber}::text, nationality = ${c.nationality}::text, read_only = false, no_charge_at = null, no_charge_by = null
       from added where p.id = added.passenger_id
     )
     select 1 from added`);
@@ -329,8 +332,14 @@ async function updatePassenger({ orgId }: Who, { id, name, passportNumber, natio
   await db().update(passengers).set({ name, passportNumber, nationality }).where(and(eq(passengers.id, id), eq(passengers.orgId, orgId), notBilled));
 }
 
+/** Genie filled this passenger's passport number in the portal. A passenger who is gone, or another company's, is refused. */
+async function markFilled({ orgId }: Who, { id }: C<'filled'>) {
+  const rows = await db().update(passengers).set({ readOnly: false }).where(and(eq(passengers.id, id), eq(passengers.orgId, orgId))).returning({ id: passengers.id });
+  if (!rows.length) throw new HttpError(409, 'ENTRY_GONE');
+}
+
 async function setNoCharge({ orgId, userId }: Who, { id, on }: C<'noCharge'>) {
-  const rows = await db().update(passengers).set({ noChargeAt: on ? new Date() : null, noChargeBy: on ? userId : null })
+  const rows = await db().update(passengers).set({ readOnly: false, noChargeAt: on ? new Date() : null, noChargeBy: on ? userId : null })
     .where(and(eq(passengers.id, id), eq(passengers.orgId, orgId), notBilled)).returning({ id: passengers.id });
   if (!rows.length) throw new HttpError(409, 'ENTRY_GONE');
 }

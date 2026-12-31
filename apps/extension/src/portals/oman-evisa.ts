@@ -18,6 +18,7 @@ export const omanEvisa: PortalAdapter = {
   id: 'oman-evisa',
   name: 'Oman eVisa',
   hostMatch: (url) => /^https:\/\/evisa\.rop\.gov\.om\//.test(url) || url.startsWith('file:///'),
+  startedBy: { step: '1', field: 'passportNo' },
   steps: [
     {
       key: '1', title: 'Travel Document Details', detectIds: ['passportNo', 'travelDocDataGson', 'givenName'],

@@ -10,15 +10,15 @@ import { GenieError, toGenieError } from './errors';
 import { Icon, SparkGlyph, Wordmark } from './icons';
 import { compressImage } from './image';
 import { ArabicCard } from './Arabic';
-import { applyEdit, approvedArabic, blockers, canConfirm, contactReady, effectiveStatus, pageState, pageValues, startView, surnameChoice, type PageState, type UiStatus, type View } from './logic';
-import { isBilled, LedgerCard, passengerOf } from './Ledger';
+import { applyEdit, approvedArabic, blockers, canConfirm, contactReady, effectiveStatus, logStage, pageState, portalStarted, pageValues, startView, surnameChoice, type PageState, type UiStatus, type View } from './logic';
+import { LedgerCard, LogNotice, passengerOf, UnbilledDialog } from './Ledger';
 import { letterKey, letterValues, renderLetter, type LetterValues } from './letter';
 import { Login } from './Login';
 import { PasswordCard } from './Password';
 import { detect, runFill, scan, type Detection } from './portal-bridge';
 import { Reading, Reveal, type RevealRow } from './Reading';
 import { clearApplicant, EMPTY_APPLICANT, loadAll, saveApplicant, saveAuth, saveCompanyInfo, saveSettings, tripDefaults, type Applicant, type Auth, type CompanyInfo, type Settings } from './store';
-import { Banner, COUNTRIES, ErrorCard, PHONE_CODES, VERSION } from './ui';
+import { Banner, COUNTRIES, ErrorCard, Modal, PHONE_CODES, VERSION } from './ui';
 
 const adapter = omanEvisa;
 const HIDDEN_IN_REVIEW: ProfileKey[] = ['address'];
@@ -64,6 +64,8 @@ export function App() {
   const [setup, setSetup] = useState<'auto' | 'open' | 'later'>('auto'); // the company form: 'auto' shows it unless an applicant is in progress
   const [orgPending, setOrgPending] = useState(false); // just signed in: wait for the company, so the first screen does not switch
   const [ask, setAsk] = useState<Confirmation | null>(null);
+  const [askBill, setAskBill] = useState(false); // New applicant was pressed before this one was billed
+  const [logNotice, setLogNotice] = useState(false); // shown after a read, until it is closed
   const [letter, setLetter] = useState<{ token: string; state: 'loading' | 'failed' | 'ready'; template: LetterTemplate | null } | null>(null);
   const [letterImage, setLetterImage] = useState<{ key: string; url: string | null } | null>(null); // url null = could not be drawn
   // On Fill, bring the card of the portal page that is open into view: the letter to check is in it.
@@ -137,7 +139,7 @@ export function App() {
   if (!auth) return <Login notice={error} settings={settings} onSettings={(s) => { setSettings(s); saveSettings(s); }} onLogin={(x) => { setError(null); setOrg(null); setOrgPending(true); setSetup('auto'); setShowSettings(false); setAuth(x); saveAuth(x); }} />;
 
   const dropFill = () => { stopRef.current = true; fillRef.current++; setLive(null); };
-  const logout = async () => { readRef.current++; dropFill(); setView(0); setRevealing(false); await saveAuth(null); await clearApplicant(); setAuth(null); setOrg(null); setA(EMPTY_APPLICANT); setBusy(false); };
+  const logout = async () => { readRef.current++; dropFill(); setView(0); setRevealing(false); await saveAuth(null); await clearApplicant(); setLogNotice(false); setAskBill(false); setAuth(null); setOrg(null); setA(EMPTY_APPLICANT); setBusy(false); };
   const hasData = !!(a.profile || a.images.front || a.images.last);
   const incomplete = !!org?.company && !org.complete && org.canEdit;
   const showSetup = !showSettings && incomplete && (setup === 'open' || (setup === 'auto' && !hasData));
@@ -156,14 +158,23 @@ export function App() {
     if (ERRORS[err.code].action === 'login') { saveAuth(null); setAuth(null); }
     setError(err);
   };
+  const clearForNew = () => { dropFill(); update(EMPTY_APPLICANT); setLogNotice(false); setAskBill(false); setView(0); setError(null); reloadOrg().catch(() => {}); };
   const newApplicant = () => {
+    const stage = logStage(a);
+    if (org?.ledger && a.profile && (stage === 'unbilled' || (stage === 'missing' && portalStarted(a)))) { setAskBill(true); return; }
     const name = [a.profile?.givenNames, a.profile?.surname].filter(Boolean).join(' ') || 'this applicant';
-    const unbilled = org?.ledger && a.profile && !isBilled(a) ? ' They are not billed yet. You can still do that in the portal.' : '';
-    setAsk({ title: 'Start a new applicant?', confirm: 'Start new', danger: true, body: `This clears the data for ${name}.${unbilled}`, run: () => { dropFill(); update(EMPTY_APPLICANT); setView(0); setError(null); reloadOrg().catch(() => {}); } });
+    setAsk({ title: 'Start a new applicant?', confirm: 'Start new', danger: true, body: `This clears the data for ${name}.`, run: clearForNew });
+  };
+  /** Tells the passport log that the portal was filled. Sent again with every fill until it arrives. */
+  const logFilled = async (of: Applicant) => {
+    const logged = of.result?.passenger;
+    if (!logged || logged.filled !== false || of.fillLogged) return;
+    await api.markFilled(settings.apiUrl, auth.token, logged.id);
+    setA((cur) => { if (cur.result?.passenger?.id !== logged.id) return cur; const next = { ...cur, fillLogged: true }; saveApplicant(next); return next; });
   };
   const reupload = () => setAsk({
     title: 'Read the passport again?', confirm: 'Start over', danger: true, body: 'The details and your edits will be replaced. The images are kept.',
-    run: () => { dropFill(); update({ ...a, result: null, profile: null, status: {}, confirmed: [], fills: undefined, letterOk: undefined, charge: undefined, arabic: undefined, arabicOk: undefined }); setView(0); },
+    run: () => { dropFill(); update({ ...a, result: null, profile: null, status: {}, confirmed: [], fills: undefined, fillLogged: undefined, letterOk: undefined, charge: undefined, arabic: undefined, arabicOk: undefined }); setLogNotice(false); setView(0); },
   });
   const setImage = async (k: 'front' | 'last', file: Blob | undefined) => {
     if (!file) return;
@@ -182,7 +193,8 @@ export function App() {
     try {
       const r = await api.extract(settings.apiUrl, auth.token, a.images.front, a.images.last, adapter.id);
       if (read !== readRef.current) return;
-      update({ ...a, extra: a.extra.phone ? a.extra : { ...a.extra, phoneCode: tripDefaults(settings, org).phoneCode }, result: r, profile: r.profile, status: r.status, confirmed: [], fills: undefined, letterOk: undefined, charge: undefined, arabic: r.arabic, arabicOk: undefined });
+      update({ ...a, extra: a.extra.phone ? a.extra : { ...a.extra, phoneCode: tripDefaults(settings, org).phoneCode }, result: r, profile: r.profile, status: r.status, confirmed: [], fills: undefined, fillLogged: undefined, letterOk: undefined, charge: undefined, arabic: r.arabic, arabicOk: undefined });
+      setLogNotice(true);
       setRevealing(true);
       reloadOrg().catch(() => {}); // this read may have been the last one of the month
     } catch (e) {
@@ -230,7 +242,11 @@ export function App() {
       setLive(null);
     }
     const logged = a.result?.passenger, who = passengerOf(a);
-    if (org?.ledger && logged && who && !isBilled(a)) void api.updatePassenger(settings.apiUrl, auth.token, logged.id, who);
+    if (org?.ledger && logged && logStage(a) !== 'billed') {
+      if (who) void api.updatePassenger(settings.apiUrl, auth.token, logged.id, who);
+      const now = { ...a, fills: { ...a.fills, [step.key]: { items, end, values } } };
+      if (portalStarted(a) || portalStarted(now)) logFilled(now).catch(() => {});
+    }
     api.telemetry(settings.apiUrl, auth.token, { portal: adapter.id, step: step.key, extensionVersion: VERSION, results: items.map((i) => ({ field: i.id, outcome: i.outcome })) });
   };
   const doScan = async () => {
@@ -274,6 +290,11 @@ export function App() {
         </div>
       </header>}
       {ask && <ConfirmDialog {...ask} onClose={() => setAsk(null)} />}
+      {askBill && <UnbilledDialog a={a} name={[a.profile?.givenNames, a.profile?.surname].filter(Boolean).join(' ') || 'This applicant'} onClose={() => setAskBill(false)}
+        onBill={() => { setAskBill(false); setView(2); setTimeout(() => mainRef.current?.querySelector('.ledger')?.scrollIntoView({ block: 'start' }), 100); }}
+        onError={(e) => { setAskBill(false); handleApiError(e); }}
+        onLater={async () => { await logFilled(a).catch((e) => { if (toGenieError(e).code !== 'ENTRY_GONE') throw e; }); clearForNew(); }}
+        onNoCharge={async () => { await api.markNoCharge(settings.apiUrl, auth.token, a.result!.passenger!.id); clearForNew(); }} />}
 
       {showSetup && <CompanySetup company={org!.company!} user={auth.user} apiUrl={settings.apiUrl} token={auth.token} onSaved={keepOrg} onLater={() => setSetup('later')} />}
       {orgPending && !showSettings && <p class="muted" role="status" style={{ textAlign: 'center', marginTop: '40px' }}>Loading…</p>}
@@ -281,6 +302,7 @@ export function App() {
       <main class="scroll" ref={mainRef} hidden={covered}>
         {updateRequired && <Banner kind="bad">This Genie version is out of date. Update to v{updateRequired} or newer before filling.</Banner>}
         {error && <ErrorCard error={error} onClose={() => setError(null)} onRetry={!a.result && !limited && a.images.front && !busy ? doExtract : undefined} />}
+        {org?.ledger && logNotice && a.result && !reading && <LogNotice a={a} apiUrl={settings.apiUrl} onClose={() => setLogNotice(false)} />}
         {incomplete && !reading && <Banner kind="warn">Your company profile is not complete. <button class="link" onClick={() => setSetup('open')}>Complete it</button></Banner>}
         {busy && <Reading images={a.images} />}
         {!reading && <section class="hero">
@@ -621,21 +643,16 @@ function LimitCover({ onCheck }: { onCheck: () => Promise<void> }) {
 
 interface Confirmation { title: string; body: string; confirm: string; danger?: boolean; run: () => void }
 
-/** Native modal dialog: traps focus, closes on Esc or a click outside. Cancel has focus first. */
+/** Cancel has focus first. */
 function ConfirmDialog({ title, body, confirm, danger, run, onClose }: Confirmation & { onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { ref.current?.showModal(); }, []);
   return (
-    <dialog ref={ref} class="modal" aria-labelledby="modal-title" onClose={onClose} onClick={(e) => { if (e.target === ref.current) onClose(); }}>
-      <div class="modal-body">
-        <h2 id="modal-title">{title}</h2>
-        <p>{body}</p>
-        <div class="row">
-          <button type="button" class="btn btn-soft grow" autoFocus onClick={onClose}>Cancel</button>
-          <button type="button" class={`btn grow ${danger ? 'btn-danger' : 'btn-primary'}`} onClick={() => { onClose(); run(); }}>{confirm}</button>
-        </div>
+    <Modal title={title} onClose={onClose}>
+      <p>{body}</p>
+      <div class="row">
+        <button type="button" class="btn btn-soft grow" autoFocus onClick={onClose}>Cancel</button>
+        <button type="button" class={`btn grow ${danger ? 'btn-danger' : 'btn-primary'}`} onClick={() => { onClose(); run(); }}>{confirm}</button>
       </div>
-    </dialog>
+    </Modal>
   );
 }
 

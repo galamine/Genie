@@ -31,6 +31,7 @@ export interface Applicant {
   confirmed: string[];
   extra: { email: string; phone: string; phoneCode: string };
   fills?: Record<string, PageFill>;                          // by portal step key
+  fillLogged?: boolean;                                      // the passport log knows that the portal was filled
   charge?: { agency: string; amount: string };               // saved to the agency's account, as shown
   arabic?: ArabicNames | null;                               // suggested, then edited by the operator
   arabicOk?: string;                                         // the arabicKey the operator approved

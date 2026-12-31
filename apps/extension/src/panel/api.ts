@@ -44,11 +44,18 @@ export const addCharge = (apiUrl: string, token: string, c: Passenger & { id: st
 export const updatePassenger = (apiUrl: string, token: string, id: string, p: Passenger) =>
   call(apiUrl, '/api/company', sendJson('POST', { do: 'updatePassenger', id, ...p }, token)).catch(() => {});
 
+/** Moves the passenger from Read only to Not billed in the passport log. */
+export const markFilled = (apiUrl: string, token: string, id: string) => call(apiUrl, '/api/company', sendJson('POST', { do: 'filled', id }, token));
+/** Marks a passenger who will not be billed, such as a test. */
+export const markNoCharge = (apiUrl: string, token: string, id: string) => call(apiUrl, '/api/company', sendJson('POST', { do: 'noCharge', id, on: true }, token));
+/** The passport log in the company portal, showing one of its views. */
+export const logUrl = (apiUrl: string, view: string) => `${apiUrl.replace(/\/$/, '')}/#/passports?status=${view}`;
+
 export async function extract(apiUrl: string, token: string, front: string, last: string | null, portal: string) {
   const form = new FormData();
   form.append('front', await (await fetch(front)).blob(), 'front.jpg');
   if (last) form.append('last', await (await fetch(last)).blob(), 'last.jpg');
-  return call<ExtractResponse>(apiUrl, `/api/extract?portal=${encodeURIComponent(portal)}`, { method: 'POST', body: form, token });
+  return call<ExtractResponse>(apiUrl, `/api/extract?portal=${encodeURIComponent(portal)}&fills=1`, { method: 'POST', body: form, token });
 }
 
 export const health = (apiUrl: string) =>

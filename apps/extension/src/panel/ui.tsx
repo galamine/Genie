@@ -1,7 +1,7 @@
 /** Small pieces shared by the panel's screens. */
 import { ERRORS } from '@genie/profile';
 import type { ComponentChildren } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { errorReport, type GenieError } from './errors';
 import { Icon } from './icons';
 
@@ -30,10 +30,21 @@ export function ErrorCard({ error, onClose, onRetry }: { error: GenieError; onCl
   );
 }
 
-export function Banner({ kind, children, onClose }: { kind: 'bad' | 'warn'; children: ComponentChildren; onClose?: () => void }) {
+/** Native modal dialog: traps focus, closes on Esc or a click outside. */
+export function Modal({ title, children, onClose }: { title: string; children: ComponentChildren; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { ref.current?.showModal(); }, []);
   return (
-    <div class={`banner banner-${kind}`} role={kind === 'bad' ? 'alert' : undefined}>
-      <Icon name="alert" size={15} /><span>{children}</span>
+    <dialog ref={ref} class="modal" aria-labelledby="modal-title" onClose={onClose} onClick={(e) => { if (e.target === ref.current) onClose(); }}>
+      <div class="modal-body"><h2 id="modal-title">{title}</h2>{children}</div>
+    </dialog>
+  );
+}
+
+export function Banner({ kind, children, onClose }: { kind: 'bad' | 'warn' | 'ok'; children: ComponentChildren; onClose?: () => void }) {
+  return (
+    <div class={`banner banner-${kind}`} role={kind === 'bad' ? 'alert' : kind === 'ok' ? 'status' : undefined}>
+      <Icon name={kind === 'ok' ? 'check' : 'alert'} size={15} /><span>{children}</span>
       {onClose && <button class="x" aria-label="Dismiss" onClick={onClose}><Icon name="x" size={14} /></button>}
     </div>
   );

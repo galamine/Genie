@@ -1,6 +1,6 @@
 import { ARABIC_KEYS, dateProblem, dmyToIso, FIELD_LABELS, needsArabic, type ArabicNames, type ProfileKey } from '@genie/profile';
 import { sanitize } from '../content/fill-engine';
-import { requiredExtras } from '../portals/oman-evisa';
+import { omanEvisa, requiredExtras } from '../portals/oman-evisa';
 import type { FillSource, StepSpec } from '../portals/types';
 import type { Applicant, PageFill } from './store';
 
@@ -39,6 +39,21 @@ export function pageState(fill: PageFill | undefined, valuesNow: string): PageSt
   if (!fill) return 'todo';
   if (fill.values !== valuesNow) return 'changed';
   return fill.end === 'done' && fill.items.every((i) => i.outcome === 'filled') ? 'filled' : 'problems';
+}
+
+/** Genie filled the field that makes this a real application (the passport number). */
+export function portalStarted(a: Applicant): boolean {
+  const { step, field } = omanEvisa.startedBy;
+  return !!a.fills?.[step]?.items.some((i) => i.id === field && i.outcome === 'filled');
+}
+
+/** Where this applicant is in the company's passport log. 'missing' = the read could not be added to it. */
+export function logStage(a: Applicant): 'billed' | 'missing' | 'read' | 'unbilled' {
+  const logged = a.result?.passenger;
+  if (a.charge || logged?.billed) return 'billed';
+  if (!logged) return 'missing';
+  // A server from before this status sends no `filled`: there, every read is Not billed.
+  return logged.filled !== false || a.fillLogged || portalStarted(a) ? 'unbilled' : 'read';
 }
 
 /** Everything that must be fixed before "Fill" is allowed for this step. */

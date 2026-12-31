@@ -8,7 +8,7 @@ interface Terms { usualPrice: number | null; creditLimit: number | null }
 export interface Agency extends Terms { id: string; name: string; active: boolean; visas: number; opening: number; charged: number; paid: number; balance: number }
 export interface Passenger {
   id: string; createdAt: string; name: string | null; passportNumber: string | null; nationality: string | null; readBy: string;
-  status: 'billed' | 'free' | 'unbilled'; agencyId: string | null; agency: string | null; amount: number | null;
+  status: 'billed' | 'free' | 'read' | 'unbilled'; agencyId: string | null; agency: string | null; amount: number | null;
 }
 export interface Entry {
   id: string; kind: 'opening' | 'charge' | 'payment'; date: string; name: string | null; passportNumber: string | null; nationality: string | null;

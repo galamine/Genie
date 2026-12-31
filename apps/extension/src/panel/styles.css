@@ -73,6 +73,8 @@ button, input, select { font: inherit; color: inherit; }
 .modal-body { padding: 20px; }
 .modal h2 { margin: 0 0 6px; font-size: 17px; letter-spacing: -.2px; }
 .modal p { margin: 0 0 18px; color: var(--text-2); }
+.modal .stack { display: grid; gap: 8px; }
+.modal .error-card { margin: 0 0 12px; }
 
 /* Chips */
 .chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: var(--pill); font-size: 11px; font-weight: 600; white-space: nowrap; }
@@ -206,6 +208,7 @@ button, input, select { font: inherit; color: inherit; }
 .banner { display: flex; gap: 8px; align-items: flex-start; border-radius: var(--r-md); padding: 10px 12px; font-size: 12px; margin-top: 8px; }
 .banner-bad { background: var(--bad-bg); color: var(--bad); }
 .banner-warn { background: var(--warn-bg); color: var(--warn); }
+.banner-ok { background: var(--ok-bg); color: var(--ok); }
 .banner .x { margin-left: auto; background: none; border: 0; color: inherit; cursor: pointer; padding: 0; }
 
 /* Errors: what happened, what to do, copy for support */

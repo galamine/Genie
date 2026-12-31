@@ -52,6 +52,7 @@ await ctx.route('**/api/**', async (route) => {
   if (u.pathname.endsWith('/company') && u.searchParams.has('ledger')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ currency: 'INR', agencies: [{ id: 'a1', name: 'Blue Lagoon Travels', active: true, balance: 4500000, usualPrice: 850000, creditLimit: 5000000 }, { id: 'a2', name: 'Closed Agency', active: false, balance: 0, usualPrice: null, creditLimit: null }] }) });
   if (u.pathname.endsWith('/company') && route.request().method() === 'POST') {
     const b = sent(); ledger.push(b);
+    if (b.do === 'filled' && ledger.filter((x) => x.do === 'filled').length === 1) return route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }); // lost once: the next fill sends it again
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b.do === 'addCharge' && !b.repeatOk ? { saved: false, repeat: { date: '2026-12-18', agency: 'Crescent Holidays' } } : { saved: true }) });
   }
   if (u.pathname.endsWith('/company')) {
@@ -62,7 +63,7 @@ await ctx.route('**/api/**', async (route) => {
     : u.pathname.endsWith('/health') ? { ok: true, minExtensionVersion: '0.0.0', latestExtensionVersion: '0.1.0' }
     : u.pathname.endsWith('/extract') && foreign ? { profile: { ...profile, surname: 'KC', nationality: 'NPL' }, status: { nationality: v('Matches MRZ') }, pages: { front: 'data_page', last: 'last_page' }, warnings: [], mrz: { present: true, checkDigitsValid: true }, arabic: { givenNames: 'راهول', surname: 'كي سي', placeOfBirth: 'كوتشي', placeOfIssue: null, motherName: 'لاثا' } }
     : u.pathname.endsWith('/extract') && !route.request().postDataBuffer()?.includes('name="last"') ? frontOnly()
-    : u.pathname.endsWith('/extract') ? (extractCalls++, { profile, status, pages: { front: 'data_page', last: 'last_page' }, warnings: [], mrz: { present: true, checkDigitsValid: true }, passenger: { id: 'p1', billed: false } })
+    : u.pathname.endsWith('/extract') ? (extractCalls++, { profile, status, pages: { front: 'data_page', last: 'last_page' }, warnings: [], mrz: { present: true, checkDigitsValid: true }, passenger: { id: 'p1', billed: false, filled: false } })
     : {};
   await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 });
@@ -256,6 +257,8 @@ await page.screenshot({ path: `${shots}/panel-reveal.png` });
 await page.waitForSelector('text=Passport details');
 seen.revealMs = Date.now() - revealStart;
 await page.screenshot({ path: `${shots}/panel-review.png`, fullPage: true });
+seen.logNotice = [await page.locator('.banner-ok').innerText(), await page.locator('.banner-ok a').getAttribute('href')];
+await page.locator('.banner-ok .x').click(); seen.logNoticeCloses = (await page.locator('.banner-ok').count()) === 0;
 const flaggedBefore = await page.locator('.alert-card').count();
 await page.evaluate(() => document.querySelector('main').scrollTo(0, 400));
 await page.waitForTimeout(100);
@@ -281,6 +284,7 @@ seen.settingsKeepsApplicant = [before, await spot()];
 await page.fill('#phone', '9123456780'); // typed but not blurred: Refresh must still keep it
 await Promise.all([page.waitForNavigation(), page.click('button[aria-label="Refresh"]')]);
 await page.waitForSelector('.page-card'); // nothing left to check, so it opens on Fill
+seen.stageAfterRead = await page.locator('.ledger .chip').innerText();
 await page.click('.step:has-text("Check")');
 await page.waitForSelector('text=Passport details');
 seen.refreshKeepsTyping = await page.locator('#phone').inputValue();
@@ -360,12 +364,17 @@ await page.fill('#phone', '9000000001'); await page.locator('#phone').blur();
 await page.click('.step:has-text("Fill")');
 seen.editNoticed = await chips();
 // Agency account: the fill sent the operator's corrections to the passport log, then the charge is added and a repeat is asked about.
+seen.filledSent = ledger.filter((b) => b.do === 'filled');
+seen.stageAfterFill = await page.locator('.ledger .chip').innerText();
 seen.logUpdated = ledger.filter((b) => b.do === 'updatePassenger').at(-1);
 await page.waitForSelector('#lg-agency option[value="a1"]', { state: 'attached' });
 seen.agencyChoices = await page.locator('#lg-agency option').allInnerTexts();
 await page.click('button:has-text("New applicant")');
-seen.unbilledWarning = await page.locator('dialog.modal p').innerText();
-await page.click('dialog.modal button:has-text("Cancel")');
+seen.unbilledWarning = (await page.locator('dialog.modal').innerText()).replace(/\n+/g, ' | ');
+await page.waitForTimeout(200); await page.screenshot({ path: `${shots}/panel-unbilled.png` });
+await page.keyboard.press('Escape'); await page.waitForSelector('dialog.modal', { state: 'detached' });
+seen.escKeepsApplicant = (await page.locator('.hero').innerText()).includes('RAHUL');
+await page.click('.step:has-text("Check")'); await page.click('button:has-text("New applicant")'); await page.click('dialog.modal button:has-text("Bill now")');
 await page.selectOption('#lg-agency', 'a1');
 seen.usualPrice = await page.inputValue('#lg-amount');
 seen.overLimit = await page.locator('.ledger .banner-warn').innerText();
@@ -400,6 +409,7 @@ await page.waitForTimeout(400); // the emptied box fades back
 await page.screenshot({ path: `${shots}/panel-front-only.png` });
 await page.click('button:has-text("Read passport")');
 await page.waitForSelector('text=Passport details');
+seen.notLogged = await page.locator('.banner-warn').first().innerText();
 seen.frontOnlyAsks = await page.locator('.alert-card .t').allInnerTexts();
 await page.screenshot({ path: `${shots}/panel-front-only-check.png`, fullPage: true });
 await page.fill('.alert-card input[aria-label="Mother\'s name"]', 'LATHA NAIR'); await page.keyboard.press('Tab');
@@ -425,6 +435,11 @@ await page.click('.step:has-text("Fill")');
 seen.arabicReminder = await page.locator('text=Arabic is not confirmed').count();
 await page.click('text=Check the Arabic'); await tick.check(); await page.click('.step:has-text("Fill")');
 seen.arabicReminderGone = (await page.locator('text=Arabic is not confirmed').count()) === 0;
+// No charge from the question: a filled test is marked and cleared without opening the portal.
+await page.evaluate((s) => chrome.storage.session.set({ applicant: { ...s.applicant, fillLogged: true } }), stored);
+await Promise.all([page.waitForNavigation(), page.reload()]);
+await page.click('button:has-text("New applicant")'); await page.click('dialog.modal button:has-text("No charge")');
+await page.waitForSelector('text=Passport pages'); seen.noCharge = ledger.at(-1);
 console.log(JSON.stringify({ signup, seen, extractCalls, flaggedBefore, flaggedAfter: await page.locator('.alert-card').count(), surname,
   storedPhone: stored.applicant?.extra.phone, storedImagesAreJpeg: stored.applicant?.images.front?.startsWith('data:image/jpeg'),
   afterReload, clearedImages: cleared.applicant?.images, errors }, null, 1));

@@ -18,6 +18,7 @@ const [, op] = await db.insert(schema.users).values([
   { email: 'staff@example.com', name: 'Staff', passwordHash, role: 'genie_admin' },
 ]).returning();
 await db.insert(schema.passengers).values(['ONE', 'TWO', 'THREE'].map((n, i) => ({ orgId: org.id, createdBy: op.id, name: `TEST PASSENGER ${n}`, passportNumber: `X000000${i + 1}`, nationality: i === 2 ? 'NPL' : 'IND', createdAt: new Date(Date.now() - i * 3_600_000) })));
+await db.insert(schema.passengers).values({ orgId: org.id, createdBy: op.id, name: 'TEST PASSENGER FOUR', passportNumber: 'X0000004', nationality: 'IND', readOnly: true });
 
 const browser = await chromium.launch();
 const errors: string[] = [], seen: Record<string, unknown> = {};
@@ -116,7 +117,10 @@ for (const [who, amount] of [['ONE', '8500'], ['TWO', '8,500']]) {
   if (who === 'ONE') await shot(page, 'bill');
   await submit(page, 'Add visa charge');
 }
-await page.getByText('No passenger matches').waitFor();
+await page.getByText('Nobody is waiting to be billed').waitFor();
+await view(page, 'Read only');
+await row(page, 'TEST PASSENGER FOUR').getByText('Read only').waitFor();
+await shot(page, 'read-only');
 await view(page, 'All passengers');
 await row(page, 'Billed').first().waitFor();
 seen.log = (await page.locator('tbody tr').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
