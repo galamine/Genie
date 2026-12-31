@@ -264,9 +264,16 @@ await button('Refresh').click();
 await page.waitForTimeout(500);
 seen.stillSignedIn = await page.getByRole('heading', { name: 'Audit log' }).count();
 seen.otherDevice = (await fetch(`${url}/api/company`, { headers: { authorization: `Bearer ${second.token}` } })).status;
+// The next person in this tab has another kind of account
+await page.goto(`${url}/#/companies/${busy}`);
+await page.getByRole('heading', { name: 'Gulf Visa Services' }).waitFor();
 await button('Log out').click();
 await page.getByRole('heading', { name: 'Sign in to Genie' }).waitFor();
 seen.sessionCleared = await page.evaluate(() => sessionStorage.length);
+seen.addressCleared = new URL(page.url()).hash;
+await page.goto(`${url}/#/companies/${busy}`);
+await signIn(page, 'asha@example.com', PASSWORD);
+await page.getByRole('heading', { name: 'Staff' }).waitFor();
 console.log(JSON.stringify({ seen, errors }, null, 1));
 await browser.close();
 close();

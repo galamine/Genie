@@ -11,6 +11,9 @@ import { num } from '@/lib/format';
 
 const ITEM = 'flex w-full items-center gap-3 rounded-lg px-3 py-2 font-semibold text-muted-foreground outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:size-4';
 
+/** The next person to sign in here starts at the first page. A session that ends by itself keeps the page. */
+const logOut = () => { location.hash = '/'; signOut(); };
+
 function Nav({ pages, onPick }: { pages: Page[]; onPick?: () => void }) {
   const groups = [...new Set(pages.map((p) => p.group))];
   const name = whoAmI(), org = myCompany();
@@ -30,7 +33,7 @@ function Nav({ pages, onPick }: { pages: Page[]; onPick?: () => void }) {
         <span className="grid size-8 shrink-0 place-items-center rounded-full bg-violet-bg text-xs font-bold text-violet-text uppercase" aria-hidden>{name.slice(0, 1)}</span>
         <div className="min-w-0 flex-1 px-1.5"><div className="truncate font-semibold" title={name}>{name}</div>{org && <div className="truncate text-xs text-muted-foreground" title={org}>{org}</div>}</div>
         <PasswordDialog trigger={<Button size="icon-sm" variant="ghost" aria-label="Change password" title="Change password"><KeyRound /></Button>} />
-        <Button size="icon-sm" variant="ghost" aria-label="Log out" title="Log out" onClick={signOut}><LogOut /></Button>
+        <Button size="icon-sm" variant="ghost" aria-label="Log out" title="Log out" onClick={logOut}><LogOut /></Button>
       </div>
     </>
   );

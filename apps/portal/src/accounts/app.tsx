@@ -1,5 +1,5 @@
 import { BarChart3, BookUser, FileText, Landmark, Users } from 'lucide-react';
-import { createHashRouter, Link, Navigate, RouterProvider } from 'react-router';
+import { createHashRouter, Navigate, RouterProvider } from 'react-router';
 import { Agencies } from '@/accounts/agencies';
 import { useAgencies, useHasLetter, useSettings } from '@/accounts/data';
 import { SettingsForm } from '@/accounts/forms';
@@ -38,14 +38,13 @@ function Settings() {
 
 /** Without agency accounts, a company admin still manages staff here. */
 const Home = () => (hasAccounts() ? <Agencies /> : <Navigate to="/staff" replace />);
-const NotFound = () => <p className="p-6">This page does not exist. <Link className="font-semibold text-violet-text underline" to="/">Go to the first page</Link></p>;
 
 const router = createHashRouter([{
   element: <CompanyShell />,
   children: [
     { path: '/', element: <Home /> }, { path: '/agencies/:id', element: <StatementPage /> }, { path: '/passports', element: <Passports /> },
     { path: '/reports', element: <Reports /> }, { path: '/staff', element: <Staff /> },
-    { path: '/settings', element: <Settings /> }, { path: '*', element: <NotFound /> },
+    { path: '/settings', element: <Settings /> }, { path: '*', element: <Navigate to="/" replace /> },
   ],
 }]);
 /** What a company's own people see. Galamane staff get the admin portal (src/app.tsx) instead. */
