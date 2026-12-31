@@ -107,7 +107,7 @@ seen.limitInAddress = page.url().endsWith('?status=Limit+reached');
 await pick('Sponsor letter', 'Added');
 await page.getByText('No company matches these filters').waitFor();
 await shot('filters');
-await button('Clear filters').click();
+await button('Clear filters').first().click();
 await row('Blue Travel').waitFor();
 
 // One company
@@ -173,9 +173,20 @@ await shot('invites');
 
 // Activity: pages, filters, a pasted error report
 await open('Activity');
-await page.getByText(/^1–50 of/).waitFor();
-await button('Next').click();
-await page.getByText(/^51–100 of/).waitFor();
+await page.getByText(/^1–25 of/).waitFor();
+await button('Next page').click();
+await page.getByText(/^26–50 of/).waitFor();
+await button('Page 4').click();
+await page.getByText(/^76–100 of/).waitFor();
+await pick('Rows per page', '50');
+await page.getByText(/^51–100 of/).waitFor(); // still the same rows
+await page.waitForFunction(() => document.querySelectorAll('tbody tr').length === 50);
+await shot('pages');
+const box = page.locator('[data-slot=table-container]');
+await box.evaluate((t) => t.scrollTo(0, 600));
+seen.headerStays = await box.evaluate((t) => Math.abs(t.querySelector('th')!.getBoundingClientRect().top - t.getBoundingClientRect().top) < 2);
+await page.reload();
+await page.getByText(/^51–100 of/).waitFor(); // the page and the rows are remembered
 await view('Failed');
 await page.getByText(/^1–50 of/).waitFor();
 await shot('activity');
@@ -186,11 +197,11 @@ await button('Last 7 days').click();
 await button('Dates: Last 7 days').waitFor();
 await page.waitForFunction(() => !document.querySelector('main [role=status]')?.textContent?.startsWith('0'));
 seen.lastWeek = await page.locator('main [role=status]').innerText();
-await button('Clear filters').click();
+await button('Clear filters').first().click();
 await page.getByRole('searchbox').fill('The passport could not be read. Reference: AB03-0012 Time: now');
 await page.waitForFunction(() => [...document.querySelectorAll('tbody code')].length > 0 && [...document.querySelectorAll('tbody code')].every((c) => c.textContent === 'AB03-0012'));
 seen.foundByReference = await page.locator('tbody code').count();
-await button('Clear filters').click();
+await button('Clear filters').first().click();
 await page.reload();
 await page.getByRole('heading', { name: 'Activity' }).waitFor();
 

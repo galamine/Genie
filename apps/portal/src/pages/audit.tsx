@@ -2,6 +2,7 @@ import { Link } from 'react-router';
 import { ErrorNote, PageBody, PageHead } from '@/components/bits';
 import { FilterBar } from '@/components/filters';
 import { useFilters } from '@/lib/filters';
+import { useRows } from '@/lib/rows';
 import { type Columns, columnsFor, DataTable } from '@/components/data-table';
 import { type Change, useLog } from '@/lib/api';
 import { dateTime, num, plural } from '@/lib/format';
@@ -37,13 +38,13 @@ const columns: Columns<Change> = [
 
 export function Audit() {
   const { values: { about }, set, page, setPage } = useFilters('about');
-  const { data, error, refetch } = useLog<Change>('changes', { page, about });
+  const { data, error, refetch, isPlaceholderData: stale } = useLog<Change>('changes', { page, size: useRows(), about });
   return (
     <>
       <PageHead title="Audit log" sub="What Genie admins changed in this portal, and what company admins changed about their staff." />
       <PageBody>
         {error && <ErrorNote retry={refetch}>{error.message}</ErrorNote>}
-        {(data || !error) && <DataTable columns={columns} data={data?.rows} empty="No changes yet." server={{ page, pageSize: data?.pageSize ?? 50, total: data?.total ?? 0, onPage: setPage }} bar={
+        {(data || !error) && <DataTable columns={columns} data={data?.rows} empty="No changes yet." server={{ page, total: data?.total ?? 0, onPage: setPage, stale }} bar={
           <FilterBar views={{ label: 'About', value: about, onChange: (v) => set({ about: v }), options: [['', 'All changes'], ['company', 'Companies'], ['user', 'People'], ['invite', 'Invite codes']] }} count={data && plural(data.total, 'change')} />} />}
       </PageBody>
     </>

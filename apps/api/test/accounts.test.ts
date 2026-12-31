@@ -383,6 +383,9 @@ describe('dashboard and activity', () => {
   it('filters activity, and finds a read from a pasted error report', async () => {
     const list = (q: string) => get(logs.GET, `?list=reads${q}`);
     expect((await list('')).total).toBe(7);
+    const pages = [await list('&size=5'), await list('&size=5&page=1')];
+    expect(pages.map((p) => [p.rows.length, p.total, p.pageSize])).toEqual([[5, 7, 5], [2, 7, 5]]);
+    expect(new Set(pages.flatMap((p) => p.rows.map((r: { id: string }) => r.id))).size).toBe(7);
     expect((await list(`&org=${orgId}&result=failed`)).total).toBe(3);
     expect((await list(`&to=${new Date(Date.now() - 24 * HOUR).toISOString()}`)).total).toBe(1);
     const hit = await list(`&ref=${encodeURIComponent('Reference: ab12-cd34\nTime: now')}`);
@@ -394,7 +397,7 @@ describe('dashboard and activity', () => {
 
   it('refuses unknown filters', async () => {
     for (const q of ['?days=8', '?org=x']) expect((await call(stats.GET, undefined, admin, 'GET', q)).status).toBe(400);
-    for (const q of ['', '?list=other', '?list=reads&page=-1']) expect((await call(logs.GET, undefined, admin, 'GET', q)).status).toBe(400);
+    for (const q of ['', '?list=other', '?list=reads&page=-1', '?list=reads&size=101']) expect((await call(logs.GET, undefined, admin, 'GET', q)).status).toBe(400);
   });
 });
 

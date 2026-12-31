@@ -80,7 +80,7 @@ export interface Change {
   id: string; createdAt: string; action: 'company.limit' | 'company.active' | 'company.ledger' | 'company.letter' | 'user.role' | 'user.active' | 'user.reset' | 'invite.create' | 'invite.cancel';
   subject: string; before: unknown; after: unknown; orgId: string | null; company: string | null; actor: string | null; actorEmail: string;
 }
-interface Paged<T> { rows: T[]; total: number; pageSize: number }
+interface Paged<T> { rows: T[]; total: number }
 
 type Params = Record<string, string | number | undefined>;
 const query = (params: Params) =>

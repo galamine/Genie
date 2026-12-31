@@ -1,7 +1,7 @@
 import { localDay } from '@genie/profile';
 import { cn } from 'cn';
-import { CalendarDays, ChevronDown, Search, SlidersHorizontal, X } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { CalendarDays, Check, ChevronDown, Search, SlidersHorizontal, X } from 'lucide-react';
+import { type ComponentProps, type ReactNode, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -12,7 +12,7 @@ import { num } from '@/lib/format';
 const PILL = 'h-9 gap-1.5 rounded-lg border border-input bg-card px-3 text-sm shadow-xs';
 const PICKED = 'border-violet/40 bg-violet-bg text-violet-text hover:bg-violet-bg hover:text-violet-text';
 
-interface Props {
+export interface FilterBarProps {
   /** Quick views of the list, for its most used filter. */
   views?: { label: string; value: string; onChange: (v: string) => void; options: (readonly [value: string, text: string, count?: number])[] };
   search?: { label: string; placeholder: string; value: string; onChange: (v: string) => void; maxLength?: number };
@@ -28,7 +28,7 @@ interface Props {
 }
 
 /** The one filter bar of the portal. It sits on top of the table it filters, inside the same frame. */
-export function FilterBar({ views, search, children, used = 0, onClear, count, actions }: Props) {
+export function FilterBar({ views, search, children, used = 0, onClear, count, actions }: FilterBarProps) {
   const [open, setOpen] = useState(false), oneRow = !!views && !search && !children && !actions && !onClear;
   const total = count && <span role="status" className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">{count}</span>;
   return (
@@ -88,6 +88,18 @@ export function periods(today = new Date()): [name: string, from: string, to: st
   ];
 }
 
+/** A filter that is on or off. */
+export const Toggle = ({ label, on, onChange }: { label: string; on: boolean; onChange: (on: boolean) => void }) => (
+  <Button variant="outline" className={cn(PILL, on && PICKED)} aria-pressed={on} onClick={() => onChange(!on)}>{on && <Check />}{label}</Button>
+);
+
+/** Keeps what is being typed to itself: the address follows a moment later, and half a year is not a date yet. */
+export function DateInput({ value, onChange, ...props }: Omit<ComponentProps<typeof Input>, 'value' | 'onChange'> & { value: string; onChange: (day: string) => void }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  return <Input {...props} type="date" value={text} onBlur={() => setText(value)} onChange={(e) => { const day = e.target.value; setText(day); if (!day || day >= '2000') onChange(day); }} />;
+}
+
 /** From and to in one place, with ready-made periods. Either end can stay open. */
 export function DateRange({ from, to, onChange }: { from: string; to: string; onChange: (from: string, to: string) => void }) {
   const [open, setOpen] = useState(false), ready = periods(), named = ready.find(([, f, t]) => f === from && t === to)?.[0];
@@ -102,8 +114,8 @@ export function DateRange({ from, to, onChange }: { from: string; to: string; on
           ))}
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 border-t pt-3">
-          <div className="grid gap-1.5"><Label htmlFor="range-from">From</Label><Input id="range-from" type="date" className="px-2" value={from} max={to || undefined} onChange={(e) => onChange(e.target.value, to)} /></div>
-          <div className="grid gap-1.5"><Label htmlFor="range-to">To</Label><Input id="range-to" type="date" className="px-2" value={to} min={from || undefined} onChange={(e) => onChange(from, e.target.value)} /></div>
+          <div className="grid gap-1.5"><Label htmlFor="range-from">From</Label><DateInput id="range-from" className="px-2" value={from} max={to || undefined} onChange={(day) => onChange(day, to)} /></div>
+          <div className="grid gap-1.5"><Label htmlFor="range-to">To</Label><DateInput id="range-to" className="px-2" value={to} min={from || undefined} onChange={(day) => onChange(from, day)} /></div>
         </div>
       </PopoverContent>
     </Popover>

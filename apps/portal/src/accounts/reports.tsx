@@ -8,9 +8,8 @@ import { type Aged, type Monthly, useAges, useMonth } from '@/accounts/data';
 import { downloadAges, downloadMonth, monthText } from '@/accounts/export';
 import { Chip, ErrorNote, PageBody, PageHead, Pick, Stat, Stats } from '@/components/bits';
 import { type Columns, columnsFor, DataTable } from '@/components/data-table';
-import { FilterBar } from '@/components/filters';
+import { DateInput, FilterBar } from '@/components/filters';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { useFilters, useTab } from '@/lib/filters';
 import { num, plural } from '@/lib/format';
 
@@ -40,7 +39,7 @@ function Owing() {
       </Stats>
       {(data || !error) && <DataTable columns={columns} data={data?.rows} right={['d30', 'd60', 'd90', 'older', 'balance']} empty="No agency owes anything on this day." bar={
         <FilterBar count={data && plural(data.rows.length, 'agency', 'agencies')} onClear={values.on && values.on !== localDay() ? () => set({ on: '' }) : undefined} actions={<Excel off={!data?.rows.length || isPlaceholderData} make={() => downloadAges(data!)} />}>
-          <label className="flex items-center gap-2 text-muted-foreground">On<Input type="date" className="w-40 rounded-lg text-foreground" value={on} max={localDay()} onChange={(e) => set({ on: e.target.value })} /></label>
+          <label className="flex items-center gap-2 text-muted-foreground">On<DateInput className="w-40 rounded-lg text-foreground" value={on} max={localDay()} onChange={(day) => set({ on: day })} /></label>
         </FilterBar>} />}
       <p className="text-xs text-muted-foreground">Payments clear the oldest charges first. An opening balance is counted from its own date.</p>
     </>

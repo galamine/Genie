@@ -5,6 +5,7 @@ import { type Columns, columnsFor, DataTable } from '@/components/data-table';
 import { DateRange, Facet, FilterBar } from '@/components/filters';
 import { type Read, useCompanies, useLog } from '@/lib/api';
 import { useFilters } from '@/lib/filters';
+import { useRows } from '@/lib/rows';
 import { dateTime, plural, reason, seconds } from '@/lib/format';
 
 const col = columnsFor<Read>();
@@ -50,11 +51,11 @@ export function ReadsTable({ org }: { org?: string }) {
     return () => clearTimeout(t);
   }, [typed]);
 
-  const { data, error, refetch } = useLog<Read>('reads', { page, org: org ?? f.org, result: f.result, ref: f.ref, from: midnight(f.from), to: midnight(f.to, 1) });
+  const { data, error, refetch, isPlaceholderData: stale } = useLog<Read>('reads', { page, size: useRows(), org: org ?? f.org, result: f.result, ref: f.ref, from: midnight(f.from), to: midnight(f.to, 1) });
   return (
     <>
       {error && <ErrorNote retry={refetch}>{error.message}</ErrorNote>}
-      {(data || !error) && <DataTable columns={org ? companyColumns : columns} data={data?.rows} right={['durationMs']} server={{ page, pageSize: data?.pageSize ?? 50, total: data?.total ?? 0, onPage: setPage }}
+      {(data || !error) && <DataTable columns={org ? companyColumns : columns} data={data?.rows} right={['durationMs']} server={{ page, total: data?.total ?? 0, onPage: setPage, stale }}
         empty={f.ref ? 'No failed read has this reference. Sign-in, limit and upload errors are not in this list.' : active ? 'No reads match these filters.' : 'No passports have been read yet.'} bar={
           <FilterBar views={{ label: 'Result', value: f.result, onChange: (result) => set({ result }), options: [['', 'All reads'], ['ok', 'Read'], ['failed', 'Failed']] }}
             search={{ label: 'Search by error reference', placeholder: 'Error reference or report', value: typed, onChange: setTyped }}

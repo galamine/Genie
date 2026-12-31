@@ -9,6 +9,7 @@ import { FilterBar } from '@/components/filters';
 import { Button } from '@/components/ui/button';
 import { useChange } from '@/lib/api';
 import { useFilters } from '@/lib/filters';
+import { useRows } from '@/lib/rows';
 import { dateTime, plural } from '@/lib/format';
 
 function Actions({ p, currency }: { p: Passenger; currency: Currency }) {
@@ -28,7 +29,7 @@ export function Passports() {
   const { values: { status }, set, page, setPage } = useFilters('status');
   const { data: accounts } = useAgencies();
   const [search, setSearch] = useState('');
-  const { data, error, refetch } = usePassengers({ page, status, search: search.trim() }), currency = data?.currency ?? 'INR';
+  const { data, error, refetch, isPlaceholderData: stale } = usePassengers({ page, size: useRows(), status, search: search.trim() }), currency = data?.currency ?? 'INR';
   const columns = useMemo<Columns<Passenger>>(() => [
     col.accessor('createdAt', { header: 'Read', cell: ({ row: { original: p } }) => <><div>{dateTime(p.createdAt)}</div><div className="max-w-32 truncate text-xs text-muted-foreground">{p.readBy}</div></> }),
     col.accessor('name', { header: 'Passenger', cell: ({ row: { original: p } }) => <><div className="max-w-64 truncate font-semibold">{p.name ?? 'Name not read'}</div><div className="text-xs text-muted-foreground">{p.passportNumber ?? 'No number'} · {countryLabel(p.nationality) || 'No nationality'}</div></> }),
@@ -42,7 +43,7 @@ export function Passports() {
       <PageHead title="Passport log" sub="Every passport your team reads. A passenger who is never billed is removed after 90 days." />
       <PageBody>
         {error && <ErrorNote retry={refetch}>{error.message}</ErrorNote>}
-        {(data || !error) && <DataTable columns={columns} data={data?.rows} right={['amount']} empty={search || status ? 'No passenger matches these filters.' : 'No passports yet. They appear here when your team reads them in the extension.'} server={{ page, pageSize: data?.pageSize ?? 50, total: data?.total ?? 0, onPage: setPage }} bar={
+        {(data || !error) && <DataTable columns={columns} data={data?.rows} right={['amount']} empty={search || status ? 'No passenger matches these filters.' : 'No passports yet. They appear here when your team reads them in the extension.'} server={{ page, total: data?.total ?? 0, onPage: setPage, stale }} bar={
           <FilterBar views={{ label: 'Status', value: status, onChange: (v) => set({ status: v }), options: [['', 'All passengers'], ['unbilled', 'Not billed', accounts?.unbilled], ['billed', 'Billed'], ['free', 'No charge']] }}
             search={{ label: 'Search passengers', placeholder: 'Name or passport number', maxLength: 100, value: search, onChange: (v) => { setSearch(v); setPage(0); } }}
             onClear={status || search ? () => { setSearch(''); set({ status: '' }); } : undefined} count={data && plural(data.total, 'passenger')} />} />}

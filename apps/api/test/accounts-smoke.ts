@@ -152,7 +152,7 @@ await row(admin, 'TEST PASSENGER TWO').getByRole('button', { name: 'Cancel' }).c
 await dialog(admin).getByLabel('Reason').fill('Wrong passenger');
 await submit(admin, 'Cancel entry');
 await balance(admin, '₹9,250.75');
-await admin.getByLabel('Show cancelled').check();
+await admin.getByRole('button', { name: 'Show cancelled' }).click();
 await row(admin, 'Reason: Wrong passenger').waitFor();
 await admin.locator('[data-sonner-toast]').first().waitFor({ state: 'detached' });
 await shot(admin, 'statement');
@@ -252,6 +252,17 @@ seen.month = (await admin.locator('tbody tr').allInnerTexts()).map((t) => t.repl
 await shot(admin, 'month');
 (seen.reportFiles as string[]).push(await file('month.xlsx'));
 
+// A statement with more than one page
+const lagoon = (await db.select().from(schema.agencies)).find((a) => a.name === 'Blue Lagoon Travels')!;
+await db.insert(schema.ledgerEntries).values(Array.from({ length: 60 }, (_, i) => ({ orgId: org.id, agencyId: lagoon.id, kind: 'charge' as const, amount: 100, date: day(0), passengerName: `PAGE TEST ${i + 1}`, passportNumber: `X1${String(i).padStart(6, '0')}`, nationality: 'IND', createdBy: op.id })));
+await admin.goto(`${url}/#/agencies/${lagoon.id}`); await admin.reload();
+await admin.getByText(/^1–25 of 6\d$/).waitFor();
+seen.firstPage = await admin.locator('tbody tr').count(); // 25 and the total
+await button(admin, 'Next page').click(); await admin.getByText(/^26–50 of 6\d$/).waitFor();
+seen.pageTotal = (await admin.locator('tbody tr').last().innerText()).replace(/\s+/g, ' ');
+await admin.reload(); await admin.getByText(/^26–50 of 6\d$/).waitFor();
+await shot(admin, 'pages');
+
 // Phone
 await page.setViewportSize({ width: 390, height: 844 });
 seen.phoneOverflow = [];
@@ -259,7 +270,7 @@ for (const path of ['', 'passports', 'reports', 'reports?tab=month']) {
   await page.goto(`${url}/#/${path}`); await page.locator('tbody tr').first().waitFor(); await page.waitForTimeout(200);
   (seen.phoneOverflow as boolean[]).push(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth));
 }
-await page.goto(`${url}/#/`); await page.getByRole('link', { name: 'Blue Lagoon Travels' }).click(); await page.getByTestId('balance').waitFor(); await page.waitForTimeout(200);
+await page.goto(`${url}/#/`); await page.getByRole('link', { name: 'Blue Lagoon Travels' }).click(); await page.reload(); await page.getByText('Page 1 of 3').waitFor(); await page.waitForTimeout(200);
 (seen.phoneOverflow as boolean[]).push(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth));
 await shot(page, 'phone');
 console.log(JSON.stringify({ seen, errors }, null, 1));

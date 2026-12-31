@@ -27,8 +27,8 @@ const get = <T,>(ledger: string, params: Record<string, string | number | undefi
   return () => api<T>(`/api/company?${new URLSearchParams(given)}`);
 };
 export const useAgencies = (enabled = true) => useQuery({ enabled, queryKey: ['agencies'], queryFn: get<{ currency: Currency; unbilled: number; agencies: Agency[] }>('agencies') });
-export const usePassengers = (params: { page: number; status: string; search: string }) =>
-  useQuery({ queryKey: ['passengers', params], queryFn: get<{ rows: Passenger[]; total: number; pageSize: number; currency: Currency }>('passengers', params), placeholderData: (old) => old });
+export const usePassengers = (params: { page: number; size: number; status: string; search: string }) =>
+  useQuery({ queryKey: ['passengers', params], queryFn: get<{ rows: Passenger[]; total: number; currency: Currency }>('passengers', params), placeholderData: (old) => old });
 export const useStatement = (agency: string, from: string, to: string) =>
   useQuery({ queryKey: ['statement', agency, from, to], queryFn: get<Statement>('statement', { agency, from, to }), placeholderData: (old) => (old?.agency.id === agency ? old : undefined) });
 export const useCorrections = (agency: string) => useQuery({ queryKey: ['corrections', agency], queryFn: get<{ rows: Correction[]; currency: Currency }>('changes', { agency }) });

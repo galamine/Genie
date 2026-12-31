@@ -9,7 +9,8 @@ import { downloadExcel, downloadPdf } from '@/accounts/export';
 import { AgencyForm, CancelForm, ChargeForm, PaymentForm } from '@/accounts/forms';
 import { Chip, Details, ErrorNote, PageBody, PageHead, Stat, Stats } from '@/components/bits';
 import { TableFrame } from '@/components/data-table';
-import { DateRange, FilterBar } from '@/components/filters';
+import { DateRange, FilterBar, Toggle } from '@/components/filters';
+import { Pager } from '@/components/pager';
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -17,6 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { isCompanyAdmin } from '@/lib/api';
 import { useFilters, useTab } from '@/lib/filters';
 import { dateTime, plural } from '@/lib/format';
+import { useRows } from '@/lib/rows';
 
 const NAMES: Record<string, string> = { agency: 'Agency', amount: 'Amount', date: 'Date', name: 'Name', passportNumber: 'Passport number', nationality: 'Nationality', mode: 'Mode', note: 'Note', active: 'Takes new entries', usualPrice: 'Usual price', creditLimit: 'Credit limit' };
 const KINDS: Record<string, string> = { charge: 'Visa charge', payment: 'Payment', opening: 'Opening balance' };
@@ -35,10 +37,10 @@ function CorrectionRow({ c, currency }: { c: Correction; currency: Currency }) {
 }
 
 function Corrections({ agency }: { agency: string }) {
-  const { data, error } = useCorrections(agency);
+  const { data, error } = useCorrections(agency), { page, setPage } = useFilters(), size = useRows();
   if (error) return <ErrorNote>{error.message}</ErrorNote>;
   if (!data) return <Skeleton className="h-32 w-full" />;
-  return data.rows.length ? <ul className="divide-y rounded-2xl border px-5 py-1 break-words">{data.rows.map((c) => <CorrectionRow key={c.id} c={c} currency={data.currency} />)}</ul> : <p className="rounded-2xl border px-5 py-10 text-center text-muted-foreground">Nothing has been corrected or cancelled.</p>;
+  return data.rows.length ? <div className="rounded-2xl border"><ul className="divide-y px-5 py-1 break-words">{data.rows.slice(page * size, (page + 1) * size).map((c) => <CorrectionRow key={c.id} c={c} currency={data.currency} />)}</ul><Pager page={page} total={data.rows.length} onPage={setPage} /></div> : <p className="rounded-2xl border px-5 py-10 text-center text-muted-foreground">Nothing has been corrected or cancelled.</p>;
 }
 
 /** Shows an error as a message, because the file is made after the click. */
@@ -67,25 +69,26 @@ function EntryRow({ e, s, tools }: { e: Entry; s: Statement; tools: boolean }) {
 }
 
 /** The entries of a period, and the files made from them. */
-function Entries({ s, stale, from, to, setDates }: { s: Statement; stale: boolean; from: string; to: string; setDates: (from: string, to: string) => void }) {
-  const [cancelled, setCancelled] = useState(false), admin = isCompanyAdmin();
+function Entries({ s, stale }: { s: Statement; stale: boolean }) {
+  const { values: { from, to, cancelled }, set, clear, active, page, setPage } = useFilters('from', 'to', 'cancelled');
+  const admin = isCompanyAdmin(), size = useRows();
   const { currency } = s.header, { totals } = s, rows = s.rows.filter((r) => cancelled || r.cancelReason === null);
   const line = (text: ReactNode, cells: ReactNode[], bold = false) => <TableRow className={cn('hover:bg-transparent', bold && 'font-semibold')}><TableCell /><TableCell>{text}</TableCell>{cells.map((c, i) => <TableCell key={i} className="text-right">{c}</TableCell>)}{admin && <TableCell />}</TableRow>;
   return (
-    <TableFrame stale={stale} bar={
-      <FilterBar used={Number(!!(from || to)) + Number(cancelled)} onClear={from || to || cancelled ? () => { setDates('', ''); setCancelled(false); } : undefined} count={plural(rows.length, 'entry', 'entries')}
+    <TableFrame stale={stale} page={page} total={rows.length} onPage={setPage} bar={
+      <FilterBar used={Number(!!(from || to)) + Number(!!cancelled)} onClear={active ? clear : undefined} count={plural(rows.length, 'entry', 'entries')}
         // While another period loads, the numbers on the screen are still the old ones.
         actions={!stale && <><FileButton label="PDF" make={() => downloadPdf(s)} /><FileButton label="Excel" make={() => downloadExcel(s)} /></>}>
-        <DateRange from={from} to={to} onChange={setDates} />
-        <label className="flex h-9 items-center gap-2 px-1"><input type="checkbox" className="size-4 accent-primary" checked={cancelled} onChange={(e) => setCancelled(e.target.checked)} />Show cancelled</label>
+        <DateRange from={from} to={to} onChange={(f, t) => set({ from: f, to: t })} />
+        <Toggle label="Show cancelled" on={!!cancelled} onChange={(on) => set({ cancelled: on ? 'yes' : '' })} />
       </FilterBar>}>
       <Table>
         <TableHeader><TableRow className="hover:bg-transparent"><TableHead>Date</TableHead><TableHead>Description</TableHead>{['Debit (+)', 'Credit (−)', 'Balance'].map((h) => <TableHead key={h} className="text-right">{h}</TableHead>)}{admin && <TableHead><span className="sr-only">Change</span></TableHead>}</TableRow></TableHeader>
         <TableBody>
-          {s.from && line('Balance before this period', ['', '', money(s.broughtForward, currency)])}
-          {rows.map((e) => <EntryRow key={e.id} e={e} s={s} tools={admin} />)}
+          {s.from && !page && line('Balance before this period', ['', '', money(s.broughtForward, currency)])}
+          {rows.slice(page * size, (page + 1) * size).map((e) => <EntryRow key={e.id} e={e} s={s} tools={admin} />)}
           {!rows.length && <TableRow className="hover:bg-transparent"><TableCell colSpan={admin ? 6 : 5} className="py-10 text-center text-muted-foreground">No entries{(from || to) && ' in this period'}.</TableCell></TableRow>}
-          {line('Total', [totals.debit, totals.credit, totals.balance].map((n) => money(n, currency)), true)}
+          {line(rows.length > size ? 'Total of all pages' : 'Total', [totals.debit, totals.credit, totals.balance].map((n) => money(n, currency)), true)}
         </TableBody>
       </Table>
     </TableFrame>
@@ -112,7 +115,7 @@ function AgencyDetails({ s }: { s: Statement }) {
 const TABS = ['statement', 'corrections', 'details'] as const;
 export function StatementPage() {
   const id = useParams().id!, tab = useTab(TABS);
-  const { values: { from, to }, set } = useFilters('from', 'to');
+  const { values: { from, to } } = useFilters('from', 'to');
   const { data: s, error, refetch, isPlaceholderData } = useStatement(id, from, to);
   const back = { to: '/', text: 'All agencies' };
   if (error && !s) return <><PageHead title="Agency" back={back} /><PageBody><ErrorNote retry={refetch}>{error.message}</ErrorNote></PageBody></>;
@@ -133,7 +136,7 @@ export function StatementPage() {
               <Stat label="Credit limit" note={limit !== null && !to && (over ? <Chip tone="bad">Over limit</Chip> : `${money(limit - balance, currency)} left`)}>{limit === null ? <span className="text-base font-normal tracking-normal text-muted-foreground">Not set</span> : money(limit, currency)}</Stat>
               <Stat label="Usual visa price">{s.agency.usualPrice === null ? <span className="text-base font-normal tracking-normal text-muted-foreground">Not set</span> : money(s.agency.usualPrice, currency)}</Stat>
             </Stats>
-            <Entries s={s} stale={isPlaceholderData} from={from} to={to} setDates={(f, t) => set({ from: f, to: t })} />
+            <Entries s={s} stale={isPlaceholderData} />
           </>
         )}
         {tab === 'corrections' && <Corrections agency={id} />}

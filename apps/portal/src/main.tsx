@@ -19,5 +19,5 @@ function Root() {
 }
 
 createRoot(document.getElementById('app')!).render(
-  <StrictMode><QueryClientProvider client={client}><Root /><Toaster position="bottom-right" /></QueryClientProvider></StrictMode>,
+  <StrictMode><QueryClientProvider client={client}><Root /><Toaster position="top-center" /></QueryClientProvider></StrictMode>,
 );
