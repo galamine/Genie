@@ -37,6 +37,14 @@ export const RawExtractionSchema = z.object({
     address: z.string().nullable(),
   }),
   quality_issues: z.array(z.string()),
+  /** For the visa portal's Arabic fields. Missing or null is fine: the operator can type it. */
+  arabic: z.object({
+    given_names: z.string().nullable(),
+    surname: z.string().nullable(),
+    place_of_birth: z.string().nullable(),
+    place_of_issue: z.string().nullable(),
+    mother_name: z.string().nullable(),
+  }).nullish(),
 });
 export type RawExtraction = z.infer<typeof RawExtractionSchema>;
 
@@ -45,7 +53,7 @@ a second image, normally the last page (for Indian passports: father/legal guard
 The operator may have swapped them, so classify each image yourself.
 
 Rules:
-- Copy text exactly as printed, in UPPERCASE Latin letters. Do not translate or guess.
+- Copy text exactly as printed, in UPPERCASE Latin letters. Do not translate or guess (except in "arabic", see below).
 - "surname" is the printed Surname field. If the passport prints no surname (common in India), return null:
   do NOT move a given name into surname.
 - Dates: convert printed dates (often DD/MM/YYYY) to YYYY-MM-DD.
@@ -56,6 +64,10 @@ Rules:
   each, using < for fillers. Read them character by character. null if not visible.
 - If no image shows the last page, every last_page field is null.
 - Any field you cannot read confidently: null. Never invent values.
+- arabic: null for an Indian passport (nationality IND). For every other nationality, the same names and places in Arabic
+  script. If the passport prints the name in Arabic, copy that; otherwise write how it sounds, with the usual Arabic
+  spelling of common names and cities. Standard Arabic letters only: no vowel marks, digits or signs, and no Persian or
+  Urdu letters. A value is null when its Latin field is null.
 - quality_issues: short notes such as "glare over date of birth", "MRZ partly cut off". Empty array if none.`;
 
 export interface ExtractUsage { tokensIn: number; tokensOut: number; model: string }

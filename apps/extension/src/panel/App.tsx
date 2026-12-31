@@ -1,4 +1,4 @@
-import { ERRORS, FIELD_LABELS, isoToDmy, PROFILE_KEYS, type LetterTemplate, type ProfileKey } from '@genie/profile';
+import { ERRORS, FIELD_LABELS, isoToDmy, needsArabic, PROFILE_KEYS, type LetterTemplate, type ProfileKey } from '@genie/profile';
 import type { ComponentChildren } from 'preact';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import type { ContentMessage } from '../content/portal';
@@ -9,7 +9,8 @@ import { CompanyCard, CompanySetup } from './Company';
 import { GenieError, toGenieError } from './errors';
 import { Icon, SparkGlyph, Wordmark } from './icons';
 import { compressImage } from './image';
-import { applyEdit, blockers, canConfirm, contactReady, effectiveStatus, pageState, pageValues, startView, surnameChoice, type PageState, type UiStatus, type View } from './logic';
+import { ArabicCard } from './Arabic';
+import { applyEdit, approvedArabic, blockers, canConfirm, contactReady, effectiveStatus, pageState, pageValues, startView, surnameChoice, type PageState, type UiStatus, type View } from './logic';
 import { isBilled, LedgerCard, passengerOf } from './Ledger';
 import { letterKey, letterValues, renderLetter, type LetterValues } from './letter';
 import { Login } from './Login';
@@ -162,7 +163,7 @@ export function App() {
   };
   const reupload = () => setAsk({
     title: 'Read the passport again?', confirm: 'Start over', danger: true, body: 'The details and your edits will be replaced. The images are kept.',
-    run: () => { dropFill(); update({ ...a, result: null, profile: null, status: {}, confirmed: [], fills: undefined, letterOk: undefined, charge: undefined }); setView(0); },
+    run: () => { dropFill(); update({ ...a, result: null, profile: null, status: {}, confirmed: [], fills: undefined, letterOk: undefined, charge: undefined, arabic: undefined, arabicOk: undefined }); setView(0); },
   });
   const setImage = async (k: 'front' | 'last', file: Blob | undefined) => {
     if (!file) return;
@@ -181,7 +182,7 @@ export function App() {
     try {
       const r = await api.extract(settings.apiUrl, auth.token, a.images.front, a.images.last, adapter.id);
       if (read !== readRef.current) return;
-      update({ ...a, extra: a.extra.phone ? a.extra : { ...a.extra, phoneCode: tripDefaults(settings, org).phoneCode }, result: r, profile: r.profile, status: r.status, confirmed: [], fills: undefined, letterOk: undefined, charge: undefined });
+      update({ ...a, extra: a.extra.phone ? a.extra : { ...a.extra, phoneCode: tripDefaults(settings, org).phoneCode }, result: r, profile: r.profile, status: r.status, confirmed: [], fills: undefined, letterOk: undefined, charge: undefined, arabic: r.arabic, arabicOk: undefined });
       setRevealing(true);
       reloadOrg().catch(() => {}); // this read may have been the last one of the month
     } catch (e) {
@@ -192,7 +193,7 @@ export function App() {
   };
 
   const trip = tripDefaults(settings, org);
-  const source: FillSource | null = a.profile ? { profile: a.profile, extra: a.extra, defaults: trip } : null;
+  const source: FillSource | null = a.profile ? { profile: a.profile, extra: a.extra, defaults: trip, arabic: approvedArabic(a) } : null;
   const step = adapter.steps.find((s) => s.key === det?.step) ?? null;
   const stepBlockers = blockers(a, step, source);
 
@@ -353,6 +354,8 @@ export function App() {
               </div>
             </section>
 
+            {needsArabic(a.profile.nationality) && <ArabicCard a={a} update={update} />}
+
             <section class="section">
               <div class="card">
                 <div class="card-head"><Icon name="mail" />Contact<span class={`chip ${contactOk ? 'chip-ok' : 'chip-warn'}`}>{contactOk ? 'Done' : 'Required'}</span></div>
@@ -394,6 +397,7 @@ export function App() {
 
         {!reading && view === 2 && a.profile && (
           <section class="section">
+            {needsArabic(a.profile.nationality) && !source?.arabic && <Banner kind="warn">The Arabic is not confirmed, so names are filled in Latin letters. <button class="link" onClick={() => setView(1)}>Check the Arabic</button></Banner>}
             {pages.map((p) => <PageCard title={p.spec.title} docs={!!p.spec.docs} total={p.spec.docs?.length ?? p.spec.fields.length} here={p.here} state={p.state} fill={live?.step === p.spec.key ? { items: live.items } : p.fill} running={live?.step === p.spec.key}>
               {p.spec.docs && p.here && <LetterCheck state={letterState} url={letterUrl} values={letterFor} approved={letterApproved} gaps={letterGaps.map((k) => FIELD_LABELS[k === 'name' ? 'givenNames' : k])} onRetry={loadLetter} onApprove={(ok) => update({ ...a, letterOk: ok ? wantedLetter! : undefined })} />}
             </PageCard>)}

@@ -143,8 +143,9 @@ button, input, select { font: inherit; color: inherit; }
 .letter details { margin-top: 8px; }
 .letter summary { color: var(--violet); font-size: 12px; font-weight: 600; cursor: pointer; width: fit-content; }
 .letter img { display: block; width: 180px; aspect-ratio: auto 210 / 297; margin-top: 8px; border: 1px solid var(--line-2); border-radius: var(--r-sm); }
-.letter .approve { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
-.letter .approve input { margin: 2px 0 0; accent-color: var(--ink); }
+.letter .approve, .arabic .approve { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.letter .approve input, .arabic .approve input { margin: 2px 0 0; accent-color: var(--ink); }
+.arabic .approve, .arabic > p { margin: 10px 10px 6px; }
 .ledger p { margin: 4px 0 0; }
 .ledger fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .ledger .btn-block, .ledger .row:last-child { margin-top: 12px; }

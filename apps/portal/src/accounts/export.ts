@@ -1,6 +1,9 @@
 /** The statement as a file. Both files are made from the numbers on the screen, in the browser. */
 import { amountNumber, countryLabel, type Currency, CURRENCIES, localDay, money } from '@genie/profile';
 import type { Content, TableCell } from 'pdfmake/interfaces';
+import regular from '@expo-google-fonts/noto-sans-arabic/400Regular/NotoSansArabic_400Regular.ttf?url';
+import bold from '@expo-google-fonts/noto-sans-arabic/700Bold/NotoSansArabic_700Bold.ttf?url';
+import { hasArabic, pdfText } from '@/accounts/arabic';
 import { type Ages, dayText, describe, type Month, type Monthly, owed, period, type Statement } from '@/accounts/data';
 import { COLUMNS } from '@/accounts/import';
 
@@ -9,19 +12,34 @@ const counted = (s: Statement) => s.rows.filter((r) => r.cancelReason === null);
 const fileName = (s: Statement, ending: string) => `Statement ${s.agency.name.replace(/[^\p{L}\p{N} -]/gu, '').trim()} ${s.to ?? localDay()}.${ending}`;
 const contact = (s: Statement) => [s.header.address, [s.header.phone, s.header.email].filter(Boolean).join(' · ')].filter(Boolean).join('\n');
 
+const ROBOTO = { normal: 'Roboto-Regular.ttf', bold: 'Roboto-Medium.ttf', italics: 'Roboto-Italic.ttf', bolditalics: 'Roboto-MediumItalic.ttf' };
+async function base64(url: string): Promise<string> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('font');
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(text);
+}
+
 export async function downloadPdf(s: Statement) {
   const [{ default: pdfMake }, { default: fonts }] = await Promise.all([import('pdfmake/build/pdfmake'), import('pdfmake/build/vfs_fonts')]);
   pdfMake.addVirtualFileSystem(fonts);
+  if (hasArabic(JSON.stringify([s.header.company, s.header.address, s.header.bankDetails, s.agency.name, s.rows.map((r) => [r.name, r.note])]))) {
+    const [normal, strong] = await Promise.all([regular, bold].map(base64));
+    pdfMake.addVirtualFileSystem({ 'arabic.ttf': normal, 'arabic-bold.ttf': strong });
+    pdfMake.addFonts({ Roboto: ROBOTO, Arabic: { normal: 'arabic.ttf', bold: 'arabic-bold.ttf' } });
+  }
   const { header: h, totals } = s, sum = (n: number) => money(n, h.currency), right = (text: string, bold = false): TableCell => ({ text, bold, alignment: 'right', noWrap: true });
   const head = (text: string, alignment: 'left' | 'right' = 'left'): TableCell => ({ text, alignment, bold: true, color: '#63636e', fontSize: 8 });
   const lines: TableCell[][] = counted(s).map((r) => {
     const [title, detail] = describe(r);
-    return [{ text: dayText(r.date), noWrap: true }, { stack: [{ text: title }, ...(detail ? [{ text: detail, color: '#63636e', fontSize: 8 }] : [])] }, right(r.debit ? sum(r.debit) : ''), right(r.credit ? sum(r.credit) : ''), right(sum(r.balance))];
+    return [{ text: dayText(r.date), noWrap: true }, { stack: [{ text: pdfText(title) }, ...(detail ? [{ text: pdfText(detail), color: '#63636e', fontSize: 8 }] : [])] }, right(r.debit ? sum(r.debit) : ''), right(r.credit ? sum(r.credit) : ''), right(sum(r.balance))];
   });
   const content: Content[] = [
     { columns: [
-      { width: '*', stack: [...(h.logo ? [{ image: h.logo, fit: [150, 60] as [number, number], margin: [0, 0, 0, 8] as [number, number, number, number] }] : []), { text: h.company, bold: true, fontSize: 13 }, { text: contact(s), color: '#63636e' }] },
-      { width: 'auto', alignment: 'right', stack: [{ text: 'Statement of account', fontSize: 16, bold: true }, { text: s.agency.name, bold: true, margin: [0, 6, 0, 0] }, { text: period(s), color: '#63636e' }, { text: `Made on ${dayText(localDay())}`, color: '#63636e' }] },
+      { width: '*', stack: [...(h.logo ? [{ image: h.logo, fit: [150, 60] as [number, number], margin: [0, 0, 0, 8] as [number, number, number, number] }] : []), { text: pdfText(h.company), bold: true, fontSize: 13 }, { text: pdfText(contact(s)), color: '#63636e' }] },
+      { width: 'auto', alignment: 'right', stack: [{ text: 'Statement of account', fontSize: 16, bold: true }, { text: pdfText(s.agency.name), bold: true, margin: [0, 6, 0, 0] }, { text: period(s), color: '#63636e' }, { text: `Made on ${dayText(localDay())}`, color: '#63636e' }] },
     ], columnGap: 24, margin: [0, 0, 0, 20] },
     { table: { headerRows: 1, dontBreakRows: true, widths: ['auto', '*', 'auto', 'auto', 'auto'], body: [
       [head('Date'), head('Description'), head('Debit (+)', 'right'), head('Credit (−)', 'right'), head('Balance', 'right')],
@@ -30,11 +48,11 @@ export async function downloadPdf(s: Statement) {
       ['', { text: 'Total', bold: true }, right(sum(totals.debit), true), right(sum(totals.credit), true), right(sum(totals.balance), true)],
     ] }, layout: { hLineWidth: (i) => (i === 0 ? 0 : 0.5), vLineWidth: () => 0, hLineColor: () => '#dedee4', paddingTop: () => 6, paddingBottom: () => 6, paddingLeft: () => 4, paddingRight: () => 4 } },
     { text: `${totals.balance < 0 ? 'Advance' : 'Amount due'}: ${sum(Math.abs(totals.balance))}`, alignment: 'right', bold: true, fontSize: 13, margin: [0, 14, 4, 0] },
-    ...(h.bankDetails ? [{ unbreakable: true, margin: [0, 18, 0, 0] as [number, number, number, number], stack: [{ text: 'Bank details', bold: true }, { text: h.bankDetails }] }] : []),
+    ...(h.bankDetails ? [{ unbreakable: true, margin: [0, 18, 0, 0] as [number, number, number, number], stack: [{ text: 'Bank details', bold: true }, { text: pdfText(h.bankDetails) }] }] : []),
   ];
   await pdfMake.createPdf({
     pageSize: 'A4', pageMargins: [36, 36, 36, 48], defaultStyle: { fontSize: 9, lineHeight: 1.2 }, info: { title: `Statement: ${s.agency.name}`, author: h.company }, content,
-    footer: (page, pages) => ({ text: `${s.agency.name} · Page ${page} of ${pages}`, alignment: 'center', color: '#63636e', fontSize: 8, margin: [0, 16, 0, 0] }),
+    footer: (page, pages) => ({ text: pdfText(`${s.agency.name} · Page ${page} of ${pages}`), alignment: 'center', color: '#63636e', fontSize: 8, margin: [0, 16, 0, 0] }),
   }).download(fileName(s, 'pdf'));
 }
 

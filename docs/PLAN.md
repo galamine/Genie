@@ -47,7 +47,7 @@ Concept **C: scan, then reveal**. A gold beam sweeps the operator's own photos w
 - An empty surname flags Family Name. The operator chooses (use the last given name, repeat the given names, or type it).
 - Marital status is guessed from the spouse name on the last page (review).
 - Org defaults (`chrome.storage.local`): applying country OMAN, last destination OMAN, residence INDIA. Phone code +91.
-- Indian passports: Latin text in the "(only in arabic)" fields. The portal drops the Arabic requirement for India. Other nationalities: Arabic transliteration arrives Dec 28.
+- Indian passports: Latin text in the "(only in arabic)" fields. The portal drops the Arabic requirement for India. Other nationalities: suggested Arabic, filled only after the operator approves it (see "Agency accounts, second part").
 
 ## Refresh and interruption behaviour
 - **The portal tab refreshes or navigates:** the side panel is a separate extension page, so it doesn't reload. Applicant data (`chrome.storage.session`) and login (`chrome.storage.local`) stay. The panel re-detects the step from the new page.
@@ -140,7 +140,7 @@ Concept **C: scan, then reveal**. A gold beam sweeps the operator's own photos w
 - Admin portal for `genie_admin` only, served at the API's home page. That role can only be given with database access.
 - Turning a company or person off takes effect on their next request.
 - Changing a password (or resetting it with `user-add.ts`) signs out every other device, through a session number in the token.
-- Emails are not verified until forgot-password brings an email service.
+- Emails are not verified. Forgotten passwords use a code from an admin, so there is no email service.
 
 ## Company onboarding (agreed 2026-12-27)
 - Signup is short: code, company name (new companies only), name, email, password. The name stays in signup so teammates see "Join Blue Travel" and the admin portal is readable from the start.
@@ -193,3 +193,18 @@ Replaces the client's Excel sheet for travel agencies. The client's requirements
 - The PDF and Excel files are made in the browser from the numbers on the screen. Cancelled entries are left out of both.
 
 The client's six answers were not filled in on the document we received, so our suggestions are built in: one currency (INR until changed), operators may record payments, passengers without an agency are marked No charge, statement header with name, logo, address and bank details, 90 days, and the opening date chosen per agency. **Confirm the currency before the first amount is recorded.**
+
+## Agency accounts, second part (2026-12-31)
+**Run `db:push` before deploying:** `agencies` gets the columns `usual_price` and `credit_limit`.
+- **Import:** the sheet is read and checked in the browser, then sent as one request that saves every agency or none. The file itself is never uploaded.
+- **Reset codes** instead of email: one use, 24 hours, stored as a hash, and a new code replaces the old one. Using one signs out every device and ends a login lock. No code can be made for a Genie admin.
+- **Staff page:** a company admin can change operators of their own company only. Who becomes an admin stays with Galamane.
+- **Usual price and credit limit** are kept in the change history. The limit warns and never blocks.
+- **Who owes what:** payments clear the oldest charges first. An opening balance is as old as its date. An advance is used up before anything counts as owed.
+- **Monthly summary** goes by the date of the entry. Cancelled entries and opening balances are not counted.
+- **Arabic in the PDF:** the PDF library puts Arabic words, numbers and brackets in the wrong order, so `accounts/arabic.ts` orders them. The Arabic font is loaded only when a statement needs it.
+- **Arabic names:** suggested for passports that are not Indian. The approval belongs to the exact Latin and Arabic text, so any edit asks for it again. Without it, Genie fills Latin text as before.
+
+Not started, because something is missing:
+- **Portal pages after Required Documents:** needs the saved pages from the client. Keep them out of git.
+- **Tax invoices:** needs the country, the tax rate and the invoice rules from the client's accountant.

@@ -83,14 +83,22 @@ Off for every company until you turn them on: admin portal → **Companies** →
 |---|---|
 | **Agencies** | What each agency owes. The admin adds agencies here, with an opening balance |
 | **One agency** | The statement for any period, PDF and Excel, charges, payments, corrections |
+| **Reports** | Who owes what, by age (0–30, 31–60, 61–90, over 90 days), and a summary per month. Both download as Excel |
 | **Passport log** | Every passport read, as Not billed, Billed or No charge |
+| **Staff** (admin) | Invite operators, turn them off, make password reset codes. A company admin has this page even without agency accounts |
 | **Statement details** (admin) | Logo, address, bank details and currency |
 
 - In the extension, the **Agency account** card is on the Fill step, under the portal pages.
 - Operators add charges and payments. Only the company admin corrects or cancels an entry, or changes agencies.
 - Set the currency before the first amount (the default is INR). After that it cannot be changed.
-- Moving from Excel: add each agency with what it owes and the date of the move. Then check each balance against the sheet.
+- An agency can have a **usual visa price**, filled in for each new charge, and a **credit limit**. Going over the limit only shows a warning. The admin sets both under **Edit agency**.
+- "Who owes what" counts payments against the oldest charges first.
+- Moving from Excel: **Agencies** → **Import from Excel**. Download the sample there, fill in each agency with what it owes and the date of the move, and choose the file. Every row is checked first, and nothing is saved until all rows are right. Then check each balance against the sheet.
 - Passengers who were never billed are removed after 90 days. A daily Vercel cron job (`vercel.json`) does this, and so does every passport read.
+
+### Forgotten passwords
+
+No email is sent. A company admin makes a reset code for an operator on the **Staff** page; Galamane makes one for anyone else with the key button under **People**. The code works once, for 24 hours. The person chooses **Forgot password?** in the extension or the portal, and every device they were signed in on is signed out. For a Galamane login, run `user-add.ts` again.
 
 ### A company's sponsor letter
 
@@ -136,7 +144,7 @@ The server URL can also be changed in the panel (login screen → *Server*, or *
 
 1. Sign in.
 2. Drop, browse or paste (Ctrl+V) the **front page** and, if you have it, the **last page** (JPG / PNG / WebP). Without the last page you type the mother's name and choose the marital status. Use ⇄ if they're swapped. Click **Read passport**.
-3. Fix anything **flagged** (red). Check items marked **review** (yellow). Fill in the applicant's email and phone.
+3. Fix anything **flagged** (red). Check items marked **review** (yellow). Fill in the applicant's email and phone. For a passport that is not Indian, check the suggested **Arabic** and tick the box; until then Genie fills Latin letters.
 4. On the portal, go to *Travel Document Details* and press **Fill travel document details**. Check each result line, then press Next on the portal yourself.
 5. On *Additional Details*, press **Fill additional details**.
 6. On *Required Documents*, check the details Genie wrote on the sponsor letter (**View letter** opens a small preview), tick the box, and press **Attach documents**. Genie attaches the passport's front page and the letter. **Add the applicant's photo yourself.** To replace a file that is already there, delete it in the portal first.
@@ -154,7 +162,7 @@ Genie also runs on `file:///` pages. In `chrome://extensions` → Genie → **De
 |---|---|
 | `npm test` | MRZ / verification rules (Vitest), and the fill engine filling the anonymised step 1 and 2 pages and attaching files on step 3 in headless Chromium |
 | `npm run build -w @genie/portal`, then `npx tsx apps/api/test/portal-smoke.ts samples` | Drives the built admin portal in Chromium with an in-memory database |
-| the same build, then `npx tsx apps/api/test/accounts-smoke.ts samples` | Drives a company's agency accounts the same way, and saves a statement as PDF and Excel |
+| the same build, then `npx tsx apps/api/test/accounts-smoke.ts samples` | Drives a company's agency accounts the same way, including the import, reports and staff, and saves the files it downloads |
 | `npm run smoke` | Loads the built extension in Chromium and drives the panel with a mocked API: signup, company form, settings, login, upload, extract, review, edits, fill, sponsor letter, attach, visa charge, reload, new applicant |
 | `npm run fixtures -w @genie/extension -- <step1.html> <step2.html> <step3.html>` | Rebuilds the fixtures from saved portal pages. It removes all values and **refuses to write** if any original value is still present |
 
@@ -170,7 +178,5 @@ Genie also runs on `file:///` pages. In `chrome://extensions` → Genie → **De
 
 - Only Oman eVisa steps 1–3. Later steps, and the applicant's photo on step 3, are done by hand.
 - Attaching on step 3 has not been tried on the live portal yet: the saved page does not include the portal's upload script.
-- The "(only in arabic)" name fields get Latin text, which the portal accepts for Indian passports. Arabic transliteration for other nationalities comes later.
+- Arabic names for other nationalities are suggestions from Gemini, so an operator has to check them. They have been tested on the saved pages only, not on the live portal.
 - The character rules for name and place fields are conservative (letters and spaces) until the portal's `validations.js` is confirmed.
-- The PDF statement's font has no Arabic letters. An agency name or address in Arabic shows as empty boxes in the PDF, but is right on screen and in Excel.
-- Forgot-password arrives with the final build. Until then, run `user-add.ts` again for a new password.

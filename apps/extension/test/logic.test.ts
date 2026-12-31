@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Profile } from '@genie/profile';
-import { applyEdit, blockers, canConfirm, effectiveStatus, pageState, pageValues, startView, surnameChoice } from '../src/panel/logic';
+import { applyEdit, approvedArabic, arabicKey, blockers, canConfirm, effectiveStatus, pageState, pageValues, startView, surnameChoice } from '../src/panel/logic';
 import { letterKey, letterValues } from '../src/panel/letter';
 import { omanEvisa } from '../src/portals/oman-evisa';
 import type { Applicant } from '../src/panel/store';
@@ -107,6 +107,22 @@ describe('sponsor letter', () => {
     const spot = { x: 0.8, y: 0.5 }, t = { image: 'data:', layout: { name: spot, nationality: spot, passportNumber: spot, dateOfBirth: spot, size: 0.015, left: 0.1 } };
     expect(letterKey(t, letterValues(profile))).toBe(letterKey(t, letterValues({ ...profile, motherName: 'X' })));
     expect(letterKey(t, letterValues(profile))).not.toBe(letterKey(t, letterValues({ ...profile, surname: 'NAYAR' })));
+  });
+});
+
+describe('Arabic names', () => {
+  const arabic = { givenNames: 'راهول', surname: 'ناير', placeOfBirth: null, placeOfIssue: null, motherName: null };
+  const foreign = () => applicant({ profile: { ...profile, nationality: 'NPL' }, arabic });
+  it('are used only once approved, and any edit needs a new approval', () => {
+    const a = foreign(), ok = { ...a, arabicOk: arabicKey(a) };
+    expect(approvedArabic(a)).toBeNull();
+    expect(approvedArabic(ok)).toEqual(arabic);
+    expect(approvedArabic({ ...ok, arabic: { ...arabic, surname: 'نير' } })).toBeNull();
+    expect(approvedArabic(applyEdit(ok, 'surname', 'NAYAR', TODAY))).toBeNull();
+  });
+  it('are never used for an Indian passport', () => {
+    const a = applicant({ arabic });
+    expect(approvedArabic({ ...a, arabicOk: arabicKey(a) })).toBeNull();
   });
 });
 

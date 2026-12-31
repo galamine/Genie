@@ -46,6 +46,8 @@ export const ExtractResponseSchema = z.object({
   mrz: z.object({ present: z.boolean(), checkDigitsValid: z.boolean() }),
   /** The entry in the company's passport log. Null when accounts are off, or the entry could not be saved. */
   passenger: z.object({ id: z.string(), billed: z.boolean() }).nullable().optional(),
+  /** Suggested Arabic spelling, for passports that need it. An operator must check it. */
+  arabic: z.object({ givenNames: z.string().nullable(), surname: z.string().nullable(), placeOfBirth: z.string().nullable(), placeOfIssue: z.string().nullable(), motherName: z.string().nullable() }).nullable().optional(),
 });
 export type ExtractResponse = z.infer<typeof ExtractResponseSchema>;
 
@@ -63,4 +65,5 @@ export { companyComplete, CompanySchema, NewCompanySchema, goodPassword, PASSWOR
 export { LetterLayoutSchema, type LetterLayout, type LetterTemplate } from './letter.js';
 export { ERRORS, isErrorCode, type ErrorAction, type ErrorCode } from './errors.js';
 export { amountNumber, amountText, CURRENCIES, CURRENCY_CODES, MAX_AMOUNT, money, overLimit, parseAmount, PAYMENT_MODES, type Currency, type PaymentMode } from './money.js';
+export { ARABIC_KEYS, ARABIC_LETTERS, cleanArabic, needsArabic, NO_ARABIC, type ArabicKey, type ArabicNames } from './arabic.js';
 export { allCountries, countryLabel } from './countries.js';

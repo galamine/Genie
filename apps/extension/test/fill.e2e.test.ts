@@ -106,6 +106,18 @@ describe('Oman eVisa fill engine (fixtures)', () => {
     await page.close();
   });
 
+  it('fills the approved Arabic, and the Latin text where there is none', async () => {
+    const src = { ...source, arabic: { givenNames: 'راهول كريشنان', surname: 'ناير', placeOfBirth: null, placeOfIssue: 'كوتشي', motherName: 'لاثا ناير' } };
+    const page = await open('oman-step1.html');
+    expect((await fillStep(page, '1', src)).filter((r) => r.outcome !== 'filled' && r.outcome !== 'skipped')).toEqual([]);
+    expect(await Promise.all(['givenName', 'familyName', 'placeOFBirth', 'placeOfIssue', 'passportNo'].map((id) => val(page, id)))).toEqual(['راهول كريشنان', 'ناير', 'KOCHI', 'كوتشي', 'Z4821937']);
+    await page.close();
+    const two = await open('oman-step2.html');
+    await fillStep(two, '2', src);
+    expect(await val(two, 'motherFirstName')).toBe('لاثا ناير');
+    await two.close();
+  });
+
   it('overwrites on a second fill (safe re-run after reload)', async () => {
     const page = await open('oman-step1.html');
     await fillStep(page, '1');
