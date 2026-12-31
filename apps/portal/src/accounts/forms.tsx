@@ -1,4 +1,4 @@
-import { allCountries, amountText, type Currency, CURRENCY_CODES, localDay, money, overLimit, parseAmount, PAYMENT_MODES } from '@genie/profile';
+import { allCountries, amountText, type Currency, CURRENCY_CODES, localDay, money, overLimit, parseAmount, PAYMENT_MODES, VISA_TYPES } from '@genie/profile';
 import { useQueryClient } from '@tanstack/react-query';
 import { type ComponentProps, type ReactNode, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -100,7 +100,7 @@ export function ChargeForm({ trigger, currency, agencyId, passenger, entry }: { 
   const [repeat, setRepeat] = useState<(Repeat & { key: string }) | null>(null);
   const work = async (form: FormData) => {
     const details = {
-      agencyId: field(form, 'agencyId'), amount: readAmount(form, currency), date: field(form, 'date'),
+      agencyId: field(form, 'agencyId'), amount: readAmount(form, currency), date: field(form, 'date'), visaType: field(form, 'visaType'),
       name: field(form, 'name').toUpperCase(), passportNumber: field(form, 'passportNumber'), nationality: field(form, 'nationality'),
     };
     if (entry) { await change({ do: 'correct', id: entry.id, set: { kind: 'charge', ...details } }); return 'Charge corrected'; }
@@ -113,6 +113,7 @@ export function ChargeForm({ trigger, currency, agencyId, passenger, entry }: { 
     <FormDialog trigger={trigger} work={work} title={entry ? 'Correct visa charge' : passenger ? 'Bill passenger' : 'Add visa charge'} text={entry && 'The old values are kept in the history.'} action={entry ? 'Save correction' : repeat ? 'Yes, charge again' : 'Add visa charge'}>
       {repeat && <p role="alert" className="rounded-xl bg-warn-bg px-4 py-3 text-warn">This passport number was charged to {repeat.agency} on {dayText(repeat.date)}. Is this a second visa?</p>}
       <ChargeTerms currency={currency} agencyId={agencyId} entry={entry} />
+      <Field label="Visa type">{(id) => <FormSelect id={id} name="visaType" required defaultValue={entry ? entry.visaType ?? '' : VISA_TYPES[0]}><option value="">Choose</option>{VISA_TYPES.map((t) => <option key={t}>{t}</option>)}</FormSelect>}</Field>
       <Text label="Passenger name" name="name" required maxLength={200} defaultValue={known?.name ?? ''} />
       <Row>
         <Text label="Passport number" name="passportNumber" required maxLength={20} defaultValue={known?.passportNumber ?? ''} />
@@ -247,7 +248,7 @@ const Preview = ({ header: h }: { header: Header }) => (
         <div className="shrink-0 text-right"><div className="text-base font-semibold">Statement of account</div><div className="mt-1 font-semibold">Sample Travels</div></div>
       </div>
       <div className="divide-y border-y">
-        {['Opening balance', 'Visa: SAMPLE PASSENGER', 'Payment received'].map((t) => <div key={t} className="flex items-center justify-between py-2"><span>{t}</span><span className="h-2 w-14 rounded bg-secondary" /></div>)}
+        {['Opening balance', 'Oman 10 days visa', 'Payment received'].map((t) => <div key={t} className="flex items-center justify-between py-2"><span>{t}</span><span className="h-2 w-14 rounded bg-secondary" /></div>)}
       </div>
       {h.bankDetails && <div className="break-words"><div className="font-semibold">Bank details</div><div className="whitespace-pre-line">{h.bankDetails}</div></div>}
     </div>

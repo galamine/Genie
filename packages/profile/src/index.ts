@@ -64,6 +64,6 @@ export { dateProblem, isoToDmy, dmyToIso, localDay, monthsBetween } from './date
 export { companyComplete, CompanySchema, NewCompanySchema, goodPassword, PASSWORD_MIN, SignupSchema, TripDefaultsSchema, type Company, type NewCompany, type CompanyDraft, type TripDefaults } from './company.js';
 export { LetterLayoutSchema, type LetterLayout, type LetterTemplate } from './letter.js';
 export { ERRORS, isErrorCode, type ErrorAction, type ErrorCode } from './errors.js';
-export { amountNumber, amountText, CURRENCIES, CURRENCY_CODES, MAX_AMOUNT, money, overLimit, parseAmount, PAYMENT_MODES, type Currency, type PaymentMode } from './money.js';
+export { amountNumber, amountText, CURRENCIES, CURRENCY_CODES, MAX_AMOUNT, money, overLimit, parseAmount, PAYMENT_MODES, VISA_TYPES, type Currency, type PaymentMode, type VisaType } from './money.js';
 export { ARABIC_KEYS, ARABIC_LETTERS, cleanArabic, needsArabic, NO_ARABIC, type ArabicKey, type ArabicNames } from './arabic.js';
 export { allCountries, countryLabel } from './countries.js';

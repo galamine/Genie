@@ -131,6 +131,8 @@ export const ledgerSettings = pgTable('ledger_settings', {
   bankDetails: text('bank_details'),
   /** Data URL. */
   logo: text('logo'),
+  /** The last invoice number given to a charge. One row per company, so two charges at once never get the same number. */
+  lastInvoice: integer('last_invoice').notNull().default(0),
 });
 
 export const agencies = pgTable('agencies', {
@@ -178,6 +180,10 @@ export const ledgerEntries = pgTable('ledger_entries', {
   passengerName: text('passenger_name'),
   passportNumber: text('passport_number'),
   nationality: text('nationality'),
+  /** Null for charges made before Genie asked for it. */
+  visaType: text('visa_type'),
+  /** Counts up per company. Never changed or used again, also after a correction or cancellation. */
+  invoiceNumber: integer('invoice_number'),
   // Payments
   mode: text('mode'),
   note: text('note'),
@@ -190,6 +196,7 @@ export const ledgerEntries = pgTable('ledger_entries', {
   index('ledger_passport').on(t.orgId, t.passportNumber),
   index('ledger_passenger').on(t.passengerId),
   uniqueIndex('one_active_charge').on(t.passengerId).where(sql`kind = 'charge' and cancelled_at is null`),
+  uniqueIndex('one_invoice_number').on(t.orgId, t.invoiceNumber),
   uniqueIndex('one_opening').on(t.agencyId).where(sql`kind = 'opening'`),
 ]);
 

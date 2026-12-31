@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gte, isNotNull, isNull, lt, lte, ne, or, type SQL, 
 import { z } from 'zod';
 import { db, schema } from './db.js';
 import { HttpError, readBody, readQuery, requireUser } from './http.js';
-import { CURRENCY_CODES, MAX_AMOUNT, PAYMENT_MODES, type Profile } from './profile.js';
+import { CURRENCY_CODES, MAX_AMOUNT, PAYMENT_MODES, type Profile, VISA_TYPES } from './profile.js';
 
 /**
  * Agency accounts: the passport log, visa charges, payments and statements of one company.
@@ -154,7 +154,7 @@ async function statement(orgId: string, q: Q<'statement'>) {
     db().select(agencyFields).from(agencies).where(and(eq(agencies.id, q.agency), eq(agencies.orgId, orgId))),
     db().select({
       id: entries.id, kind: entries.kind, amount: entries.amount, date: entries.date, name: entries.passengerName, passportNumber: entries.passportNumber, nationality: entries.nationality,
-      mode: entries.mode, note: entries.note, addedBy: sql<string>`coalesce(${users.name}, ${users.email})`, cancelReason: entries.cancelReason,
+      visaType: entries.visaType, invoiceNumber: entries.invoiceNumber, mode: entries.mode, note: entries.note, addedBy: sql<string>`coalesce(${users.name}, ${users.email})`, cancelReason: entries.cancelReason,
     }).from(entries).innerJoin(users, eq(users.id, entries.createdBy))
       .where(and(mine, ne(entries.amount, 0), q.from ? gte(entries.date, q.from) : undefined, q.to ? lte(entries.date, q.to) : undefined))
       .orderBy(asc(entries.date), sql`${entries.kind} <> 'opening'`, asc(entries.createdAt), asc(entries.id)),
@@ -228,7 +228,8 @@ const amount = z.number().int().min(1).max(MAX_AMOUNT);
 /** A day ahead is allowed, because the server's day (UTC) starts later than the one in Oman and India. */
 const entryDate = day.refine((d) => d >= '2000-01-01' && d <= new Date(Date.now() + 86_400_000).toISOString().slice(0, 10));
 const person = { name: text(200), passportNumber: z.string().transform(cleanNumber).pipe(text(20)), nationality: z.string().regex(/^[A-Z]{3}$/) };
-const charge = { agencyId: z.uuid(), amount, date: entryDate, ...person };
+/** An older extension or an open portal page does not send the visa type. */
+const charge = { agencyId: z.uuid(), amount, date: entryDate, visaType: z.enum(VISA_TYPES).nullish(), ...person };
 const payment = { agencyId: z.uuid(), amount, date: entryDate, mode: z.enum(PAYMENT_MODES), note: optional(300) };
 const terms = { usualPrice: amount.nullable(), creditLimit: amount.nullable() };
 const opening = { amount: z.number().int().min(-MAX_AMOUNT).max(MAX_AMOUNT), date: entryDate };
@@ -301,10 +302,17 @@ async function addCharge({ orgId, userId }: Who, c: C<'addCharge'>) {
     if (!known) throw new HttpError(409, 'ENTRY_GONE');
   }
   const { rows } = await db().execute(sql`
-    with added as (
-      insert into ledger_entries (id, org_id, agency_id, kind, amount, date, passenger_id, passenger_name, passport_number, nationality, created_by)
-      select ${c.id}::uuid, ${orgId}::uuid, a.id, 'charge', ${c.amount}::bigint, ${c.date}::date, ${c.passengerId}::uuid, ${c.name}::text, ${c.passportNumber}::text, ${c.nationality}::text, ${userId}::uuid
-      from agencies a where a.id = ${c.agencyId}::uuid and a.org_id = ${orgId}::uuid and a.active
+    with allowed as (
+      select id from agencies where id = ${c.agencyId}::uuid and org_id = ${orgId}::uuid and active and not exists (select 1 from ledger_entries where id = ${c.id}::uuid)
+    ),
+    numbered as (
+      insert into ledger_settings as s (org_id, last_invoice) select ${orgId}::uuid, 1 from allowed
+      on conflict (org_id) do update set last_invoice = s.last_invoice + 1 returning last_invoice
+    ),
+    added as (
+      insert into ledger_entries (id, org_id, agency_id, kind, amount, date, passenger_id, passenger_name, passport_number, nationality, visa_type, invoice_number, created_by)
+      select ${c.id}::uuid, ${orgId}::uuid, a.id, 'charge', ${c.amount}::bigint, ${c.date}::date, ${c.passengerId}::uuid, ${c.name}::text, ${c.passportNumber}::text, ${c.nationality}::text, ${c.visaType ?? null}::text, n.last_invoice, ${userId}::uuid
+      from allowed a, numbered n
       on conflict (id) do nothing returning passenger_id
     ),
     billed as (
@@ -314,6 +322,22 @@ async function addCharge({ orgId, userId }: Who, c: C<'addCharge'>) {
     select 1 from added`);
   if (!rows.length) await savedBefore(orgId, c.id);
   return { saved: true };
+}
+
+/** Numbers the charges that have no invoice number yet, oldest first, in every company. Run by `db:push`. */
+export async function numberOldCharges(): Promise<number> {
+  const { rows } = await db().execute(sql`
+    with missing as (
+      select id, org_id, row_number() over (partition by org_id order by created_at, id) as n, count(*) over (partition by org_id) as size
+      from ledger_entries where kind = 'charge' and invoice_number is null
+    ),
+    counted as (
+      insert into ledger_settings as s (org_id, last_invoice) select distinct org_id, size from missing
+      on conflict (org_id) do update set last_invoice = s.last_invoice + excluded.last_invoice returning org_id, last_invoice
+    )
+    update ledger_entries e set invoice_number = c.last_invoice - m.size + m.n
+    from missing m join counted c on c.org_id = m.org_id where e.id = m.id returning e.id`);
+  return rows.length;
 }
 
 async function addPayment({ orgId, userId }: Who, c: C<'addPayment'>) {
@@ -384,7 +408,7 @@ const agencySnapshot = (row: 'old' | 'c') => {
 const snapshot = (row: 'old' | 'changed') => {
   const r = sql.identifier(row);
   return sql`jsonb_build_object('kind', ${r}.kind, 'agencyId', ${r}.agency_id, 'agency', (select name from agencies where id = ${r}.agency_id), 'amount', ${r}.amount, 'date', ${r}.date,
-    'name', ${r}.passenger_name, 'passportNumber', ${r}.passport_number, 'nationality', ${r}.nationality, 'mode', ${r}.mode, 'note', ${r}.note)`;
+    'name', ${r}.passenger_name, 'passportNumber', ${r}.passport_number, 'nationality', ${r}.nationality, 'visaType', ${r}.visa_type, 'mode', ${r}.mode, 'note', ${r}.note)`;
 };
 
 async function correct({ orgId, userId }: Who, { id, set }: C<'correct'>) {
@@ -395,6 +419,7 @@ async function correct({ orgId, userId }: Who, { id, set }: C<'correct'>) {
     values.push(sql`agency_id = ${set.agencyId}::uuid`);
   }
   if (set.kind === 'charge') values.push(sql`passenger_name = ${set.name}`, sql`passport_number = ${set.passportNumber}`, sql`nationality = ${set.nationality}`);
+  if (set.kind === 'charge' && set.visaType !== undefined) values.push(sql`visa_type = ${set.visaType}`);
   if (set.kind === 'payment') values.push(sql`mode = ${set.mode}`, sql`note = ${set.note}`);
   const { rows } = await db().execute(sql`
     with old as (select * from ledger_entries where id = ${id}::uuid and org_id = ${orgId}::uuid and kind = ${set.kind} and cancelled_at is null for update),

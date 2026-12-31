@@ -226,6 +226,12 @@ Not started, because something is missing:
 - **Portal pages after Required Documents:** needs the saved pages from the client. Keep them out of git.
 - **Tax invoices:** needs the country, the tax rate and the invoice rules from the client's accountant.
 
+## Invoice numbers and visa types (2026-12-31)
+**Run `db:push` before deploying:** `ledger_entries` gets `visa_type` and `invoice_number`, and `ledger_settings` gets `last_invoice`. It then numbers the old charges, oldest first. Deploy, run `db:push` once more if anyone billed in between, then give operators the new extension.
+- The client asked for a statement like the ones agencies get elsewhere: date, one invoice number per visa, visa type, name, passport number, nationality and amount.
+- Numbers count per company, not per agency, so one agency's statement can skip numbers. The number is given in the same SQL statement as the charge.
+- The visa type is chosen by hand and starts at 10 days, because Genie does not read it from the visa portal. Old charges, and charges from an older extension, say only "Visa" until an admin corrects them.
+
 ## Portal redesign (2026-12-31)
 - Every page has the same head: title, one line on what it is for, actions, and tabs where a page has several parts. Tabs and filters are in the address, so they can be shared, and Back works. A typed search is not, because it can be a passenger's name.
 - **One filter bar** (`components/filters.tsx`) for every list. It sits on top of its table: quick views with counts, search, labelled dropdowns, dates with ready-made periods, how many rows match, and Clear. On a phone the dropdowns are behind a **Filters** button.

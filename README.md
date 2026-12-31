@@ -88,7 +88,7 @@ Off for every company until you turn them on: admin portal → **Companies** →
 | Page | What it is for |
 |---|---|
 | **Agencies** | What each agency owes. The admin adds agencies here, with an opening balance |
-| **One agency** | The statement for any period, PDF and Excel, charges, payments, corrections |
+| **One agency** | The statement for any period with an invoice number for each visa, PDF and Excel, charges, payments, corrections |
 | **Reports** | Who owes what, by age (0–30, 31–60, 61–90, over 90 days), and a summary per month. Both download as Excel |
 | **Passport log** | Every passport read. **Not billed**: Genie filled the visa form, and there is no charge yet. **Read only**: read, but never filled, such as a test. Then **Billed** and **No charge** |
 | **Staff** (admin) | Invite operators, turn them off, make password reset codes. A company admin has this page even without agency accounts |
@@ -98,6 +98,7 @@ Off for every company until you turn them on: admin portal → **Companies** →
 - Operators add charges and payments. Only the company admin corrects or cancels an entry, or changes agencies.
 - Set the currency before the first amount (the default is INR). After that it cannot be changed.
 - An agency can have a **usual visa price**, filled in for each new charge, and a **credit limit**. Going over the limit only shows a warning. The admin sets both on the agency's **Details** tab.
+- Every visa charge gets the next invoice number of the company (INV-0001, INV-0002 and so on, across all agencies) and a visa type. A number stays with its charge, also when it is corrected or cancelled. It is a reference, not a tax invoice.
 - "Who owes what" counts payments against the oldest charges first.
 - Moving from Excel: **Agencies** → **Import from Excel**. Download the sample there, fill in each agency with what it owes and the date of the move, and choose the file. Every row is checked first, and nothing is saved until all rows are right. Then check each balance against the sheet.
 - After a read, the extension says that the passport was added to the log. **New applicant** asks what to do with a filled passenger who is not billed: bill now, bill later or no charge.

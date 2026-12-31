@@ -1,5 +1,5 @@
 /** Agency accounts: adds this applicant's visa charge. Everything else is done in the portal. */
-import { amountText, CURRENCIES, localDay, money, overLimit, parseAmount, type Currency } from '@genie/profile';
+import { amountText, CURRENCIES, localDay, money, overLimit, parseAmount, VISA_TYPES, type Currency } from '@genie/profile';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import * as api from './api';
 import { GenieError, toGenieError } from './errors';
@@ -54,6 +54,7 @@ interface Props { a: Applicant; flagged: boolean; apiUrl: string; token: string;
 export function LedgerCard({ a, flagged, apiUrl, token, onCharged, onError }: Props) {
   const [list, setList] = useState<{ currency: Currency; agencies: api.Agency[] } | null>(null);
   const [agencyId, setAgencyId] = useState(''), [typed, setTyped] = useState<string | null>(null);
+  const [visaType, setVisaType] = useState<string>(VISA_TYPES[0]);
   const [busy, setBusy] = useState(false), [error, setError] = useState<GenieError | null>(null);
   const [repeat, setRepeat] = useState<api.Repeat | null>(null);
   const sent = useRef({ key: '', id: '' }); // the same details sent again keep their id, so a lost reply never adds a second charge
@@ -70,7 +71,7 @@ export function LedgerCard({ a, flagged, apiUrl, token, onCharged, onError }: Pr
   const add = async (repeatOk: boolean) => {
     const value = size;
     if (!who || !agency || value <= 0) return setError(new GenieError('LEDGER_DETAILS'));
-    const charge = { passengerId: a.result?.passenger?.id ?? null, agencyId, amount: value, date: localDay(), ...who }, key = JSON.stringify(charge);
+    const charge = { passengerId: a.result?.passenger?.id ?? null, agencyId, amount: value, date: localDay(), visaType, ...who }, key = JSON.stringify(charge);
     if (sent.current.key !== key) sent.current = { key, id: crypto.randomUUID() };
     setBusy(true); setError(null); setRepeat(null);
     try {
@@ -97,6 +98,9 @@ export function LedgerCard({ a, flagged, apiUrl, token, onCharged, onError }: Pr
             <select id="lg-agency" required value={agencyId} onChange={(e) => { setAgencyId(e.currentTarget.value); setRepeat(null); }}>
               <option value="">{list ? 'Choose' : 'Loading…'}</option>{list?.agencies.map((x) => <option value={x.id}>{x.name}</option>)}
             </select>
+          </div>
+          <div class="field"><label for="lg-visa">Visa type</label>
+            <select id="lg-visa" value={visaType} onChange={(e) => { setVisaType(e.currentTarget.value); setRepeat(null); }}>{VISA_TYPES.map((t) => <option>{t}</option>)}</select>
           </div>
           <div class="field"><label for="lg-amount">Amount{list && ` (${list.currency})`}</label>
             <input id="lg-amount" required inputMode="decimal" autoComplete="off" value={amount} placeholder={(0).toFixed(list ? CURRENCIES[list.currency] : 0)} onInput={(e) => { setTyped(e.currentTarget.value); setRepeat(null); }} />

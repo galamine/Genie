@@ -12,14 +12,14 @@ export interface Passenger {
 }
 export interface Entry {
   id: string; kind: 'opening' | 'charge' | 'payment'; date: string; name: string | null; passportNumber: string | null; nationality: string | null;
-  mode: string | null; note: string | null; addedBy: string; cancelReason: string | null; debit: number; credit: number; balance: number;
+  visaType: string | null; invoiceNumber: number | null; mode: string | null; note: string | null; addedBy: string; cancelReason: string | null; debit: number; credit: number; balance: number;
 }
 export interface Header { company: string; phone: string | null; email: string | null; currency: Currency; address: string | null; bankDetails: string | null; logo: string | null }
 export interface Statement {
   agency: { id: string; name: string; active: boolean } & Terms; opening: { id: string; amount: number; date: string }; header: Header;
   from: string | null; to: string | null; broughtForward: number; rows: Entry[]; totals: { debit: number; credit: number; balance: number };
 }
-type Values = Partial<{ kind: string; agency: string; active: boolean; usualPrice: number | null; creditLimit: number | null; amount: number; date: string; name: string | null; passportNumber: string | null; nationality: string | null; mode: string | null; note: string | null; reason: string }>;
+type Values = Partial<{ kind: string; agency: string; active: boolean; usualPrice: number | null; creditLimit: number | null; amount: number; date: string; name: string | null; passportNumber: string | null; nationality: string | null; visaType: string | null; mode: string | null; note: string | null; reason: string }>;
 export interface Correction { id: string; action: 'correct' | 'cancel' | 'agency'; before: Values; after: Values; createdAt: string; by: string }
 
 const get = <T,>(ledger: string, params: Record<string, string | number | undefined> = {}) => {
@@ -51,11 +51,13 @@ export const change = (body: { do: string } & Record<string, unknown>) => api<{ 
 export const dayText = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 /** What an entry is called on the screen, in the PDF and in the Excel file. */
-export function describe(e: Entry): [title: string, detail: string] {
-  if (e.kind === 'opening') return ['Opening balance', ''];
-  if (e.kind === 'payment') return [`Payment received: ${e.mode}`, e.note ?? ''];
-  return [`Visa: ${e.name}`, `${e.passportNumber} · ${countryLabel(e.nationality)}`];
+export function describe(e: Entry): { title: string; name: string; detail: string } {
+  if (e.kind === 'opening') return { title: 'Opening balance', name: '', detail: '' };
+  if (e.kind === 'payment') return { title: `Payment received: ${e.mode}`, name: '', detail: e.note ?? '' };
+  return { title: e.visaType ?? 'Visa', name: e.name ?? '', detail: `Passport ${e.passportNumber} · ${countryLabel(e.nationality)}` };
 }
+/** 7 → "INV-0007". Empty for an entry without a number, such as a payment. */
+export const invoiceText = (n: number | null) => (n === null ? '' : `INV-${String(n).padStart(4, '0')}`);
 /** What the agency owes, or the advance it has paid. */
 export const owed = (balance: number, currency: Currency) => (balance < 0 ? `${money(-balance, currency)} advance` : money(balance, currency));
 export const period = (s: Pick<Statement, 'from' | 'to'>) =>
