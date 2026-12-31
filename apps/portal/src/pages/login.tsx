@@ -15,7 +15,7 @@ function SignIn({ email, notice, onForgot }: { email: string; notice: string; on
     <>
       <h1 className="mt-4">Sign in to Genie</h1>
       <p className="mt-1 mb-5 text-muted-foreground">For visa companies and Galamane staff</p>
-      {error ? <ErrorNote>{error}</ErrorNote> : notice && <p role="status" className="mb-4 rounded-xl bg-ok-bg px-4 py-3 text-ok">{notice}</p>}
+      {error ? <div className="mb-4"><ErrorNote>{error}</ErrorNote></div> : notice && <p role="status" className="mb-4 rounded-xl bg-ok-bg px-4 py-3 text-ok">{notice}</p>}
       <form className="grid gap-4" onSubmit={onSubmit}>
         <Field id="email" label="Email" type="email" autoComplete="username" defaultValue={email} />
         <Field id="password" label="Password" type="password" autoComplete="current-password" />
@@ -35,7 +35,7 @@ function Reset({ onDone, onBack }: { onDone: (email: string) => void; onBack: ()
     <>
       <h1 className="mt-4">Choose a new password</h1>
       <p className="mt-1 mb-5 text-muted-foreground">Ask your company admin or Galamane for a reset code.</p>
-      {error && <ErrorNote>{error}</ErrorNote>}
+      {error && <div className="mb-4"><ErrorNote>{error}</ErrorNote></div>}
       <form className="grid gap-4" onSubmit={onSubmit}>
         <Field id="code" label="Reset code" placeholder="XXXX-XXXX-XXXX" autoComplete="off" maxLength={20} className="font-mono uppercase" />
         <Field id="next" label="New password (at least 10 characters)" type="password" autoComplete="new-password" maxLength={72} />
@@ -51,9 +51,14 @@ export function Login() {
   const [reset, setReset] = useState(false), [email, setEmail] = useState('');
   useEffect(() => { document.title = 'Genie'; }, []);
   return (
-    <main className="grid min-h-dvh place-items-center p-4">
-      <div className="w-full max-w-sm rounded-2xl border bg-card p-6">
-        <img src="/genie-wordmark.svg" alt="genie" className="h-11" />
+    <main className="grid min-h-dvh bg-card lg:grid-cols-2">
+      <div className="hidden flex-col justify-between bg-violet-bg p-12 lg:flex">
+        <img src="/genie-wordmark.svg" alt="" className="h-12 self-start" />
+        <p className="max-w-md text-4xl leading-tight font-semibold tracking-tight">Read a passport once. Fill the visa form in seconds.</p>
+        <p className="text-violet-text">By Galamane</p>
+      </div>
+      <div className="m-auto w-full max-w-sm p-6">
+        <img src="/genie-wordmark.svg" alt="genie" className="h-11 lg:hidden" />
         {reset ? <Reset onBack={() => setReset(false)} onDone={(who) => { setEmail(who); setReset(false); }} />
           : <SignIn email={email} notice={email && 'Password changed. Sign in with the new one.'} onForgot={() => setReset(true)} />}
       </div>

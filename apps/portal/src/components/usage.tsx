@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Link } from 'react-router';
 import { Bar, BarChart, BarStack, CartesianGrid, XAxis, YAxis } from 'recharts';
+import { Stat, Stats as KeyNumbers } from '@/components/bits';
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { type ChartConfig, ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart';
@@ -15,14 +16,10 @@ import { chartDay, num, percent, reason, seconds } from '@/lib/format';
 function Tile({ label, value, delta, unit = '%', note, better }: { label: string; value: string; delta: number | null; unit?: string; note: string; better: 'up' | 'down' }) {
   const Arrow = (delta ?? 0) > 0 ? ArrowUp : ArrowDown;
   return (
-    <div className="rounded-2xl border bg-card p-4">
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="mt-1 text-2xl font-semibold tracking-tight">{value}</div>
-      <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+    <Stat label={label} note={<>
         {!!delta && <span className={cn('inline-flex items-center gap-0.5 font-semibold', (delta > 0) === (better === 'up') ? 'text-ok' : 'text-bad')}><Arrow className="size-3" role="img" aria-label={delta > 0 ? 'Up' : 'Down'} />{num(Math.abs(delta))}{unit}</span>}
         {note}
-      </div>
-    </div>
+      </>}>{value}</Stat>
   );
 }
 
@@ -30,17 +27,17 @@ const change = (now: number | null, was: number | null) => (now !== null && was 
 
 /** `scope` is the last tile: companies on the dashboard, people on a company page. */
 export function Tiles({ stats, scope }: { stats: Stats | undefined; scope: 'companies' | 'people' }) {
-  if (!stats) return <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-26 rounded-2xl" />)}</div>;
+  if (!stats) return <Skeleton className="h-26 rounded-2xl" />;
   const { current: c, previous: p, days } = stats;
   const all = c.reads + c.failed, before = p.reads + p.failed;
   const was = (text: string) => (before ? `${text} in the ${days} days before` : `Nothing in the ${days} days before`);
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <KeyNumbers>
       <Tile label="Passports read" value={num(c.reads)} delta={change(c.reads, p.reads)} better="up" note={was(num(p.reads))} />
       <Tile label="Failed reads" value={percent(c.failed, all)} delta={all && before ? Math.round((c.failed / all - p.failed / before) * 1000) / 10 : null} unit=" points" better="down" note={was(percent(p.failed, before))} />
       <Tile label="Typical read time" value={seconds(c.medianMs)} delta={change(c.medianMs, p.medianMs)} better="down" note={was(seconds(p.medianMs))} />
       <Tile label={scope === 'companies' ? 'Companies using Genie' : 'People using Genie'} value={num(c[scope])} delta={change(c[scope], p[scope])} better="up" note={was(num(p[scope]))} />
-    </div>
+    </KeyNumbers>
   );
 }
 
@@ -108,5 +105,5 @@ export function BarList({ title, sub, color, items, empty }: { title: string; su
 
 export const Reasons = ({ stats, org }: { stats: Stats | undefined; org?: string }) => (
   <BarList title="Why reads failed" sub="Failed reads never count towards a limit" color="var(--bad)" empty="No failed reads in this period."
-    items={stats?.reasons.map((r) => ({ key: r.code, value: r.n, label: <Link className="hover:underline" to={`/activity?result=failed${org ? `&org=${org}` : ''}`}>{reason(r.code)}</Link> }))} />
+    items={stats?.reasons.map((r) => ({ key: r.code, value: r.n, label: <Link className="hover:underline" to={org ? `/companies/${org}?tab=activity&result=failed` : '/activity?result=failed'}>{reason(r.code)}</Link> }))} />
 );

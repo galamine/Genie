@@ -58,6 +58,7 @@ await page.getByRole('link', { name: /^Companies/ }).first().click();
 await page.getByRole('row').filter({ hasText: 'Gulf Visa Services' }).getByText('Letter missing').waitFor();
 await shot(page, 'list');
 await page.getByRole('link', { name: 'Gulf Visa Services' }).click();
+await page.getByRole('link', { name: /^Sponsor letter/ }).click();
 await page.getByText('Genie cannot attach a letter').waitFor();
 const operator = await signIn('operator@example.com');
 const banner = operator.getByText('Your sponsor letter is not set up. Contact Galamane to add it.');
@@ -148,7 +149,7 @@ assert.ok(!JSON.stringify(await db.select().from(schema.adminAudit)).includes('b
 
 // Phone
 await page.setViewportSize({ width: 390, height: 844 });
-await page.goto(`${url}/#/companies/${org.id}`);
+await page.goto(`${url}/#/companies/${org.id}?tab=letter`);
 await button('Add letter').click();
 await choose({ name: 'letter.png', mimeType: 'image/png', buffer: png });
 await inDialog('Move name').waitFor();

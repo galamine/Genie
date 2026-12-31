@@ -40,6 +40,8 @@ const row = (text: string) => page.getByRole('row').filter({ hasText: text });
 const dialog = page.getByRole('dialog'), confirm = page.getByRole('alertdialog');
 const open = async (name: string) => { await page.getByRole('link', { name, exact: true }).first().click(); await page.getByRole('heading', { level: 1, name }).waitFor(); };
 const pick = async (label: string, option: string) => { await page.getByRole('combobox', { name: label, exact: true }).click(); await page.getByRole('option', { name: option, exact: true }).click(); };
+const view = (name: string) => page.locator('main [role=group] button').filter({ hasText: new RegExp(`^${name}`) }).click();
+const tab = (name: string) => page.locator('main nav').getByRole('link', { name: new RegExp(`^${name}`) }).click();
 const toast = (text: string) => page.locator('[data-sonner-toast]', { hasText: text }).first().waitFor();
 const signIn = async (p: typeof page, email: string, password: string) => { await p.fill('#email', email); await p.fill('#password', password); await p.click('button:has-text("Sign in")'); };
 const seen: Record<string, unknown> = {};
@@ -99,20 +101,30 @@ await shot('companies');
 await page.getByRole('searchbox').fill('asha blue');
 seen.searched = (await names()).length;
 await page.getByRole('searchbox').fill('');
-await pick('Status', 'Limit reached');
+await view('Limit reached');
 seen.limitReached = await names();
-await pick('Status', 'All statuses');
+seen.limitInAddress = page.url().endsWith('?status=Limit+reached');
+await pick('Sponsor letter', 'Added');
+await page.getByText('No company matches these filters').waitFor();
+await shot('filters');
+await button('Clear filters').click();
+await row('Blue Travel').waitFor();
 
 // One company
 await page.getByRole('link', { name: /Blue Travel/ }).click();
 await page.getByRole('heading', { level: 1, name: /Blue Travel/ }).waitFor();
 seen.nameShownAsText = (await page.locator('h1').innerText()).includes('<img') && (await page.title()).endsWith('Genie admin');
+await shot('company-new');
+await tab('Settings');
 await page.getByLabel('Monthly read limit').fill('200');
 await button('Save limit').click();
 await page.getByText('of 200 reads this month').waitFor();
+await shot('company-settings');
+await tab('People');
 await row('omar@example.com').getByRole('combobox').click();
 await page.getByRole('option', { name: 'Company admin' }).click();
 await toast('Role of omar@example.com changed');
+await tab('Settings');
 await button('Turn off company').click();
 await confirm.getByRole('button', { name: 'Turn off' }).click();
 await button('Turn on company').waitFor();
@@ -123,13 +135,24 @@ await button('Turn off company').waitFor();
 seen.onLetsIn = await status();
 await open('Companies');
 await page.getByRole('link', { name: 'Galamane Test' }).click();
+await tab('People');
 await row('admin@example.com').waitFor();
+await tab('Settings');
+await page.getByText('it cannot be turned off').waitFor();
 seen.ownCompanyHasNoOffButton = (await button('Turn off company').count()) === 0;
 await open('Companies');
 await page.getByRole('link', { name: 'Gulf Visa Services' }).click();
 await page.locator('.recharts-bar-rectangle').first().waitFor();
-await row('gulf@example.com').waitFor();
 await shot('company');
+await page.getByRole('link', { name: /busy|Genie|photo|pages/i }).first().waitFor();
+for (const [name, text] of [['People', 'gulf@example.com'], ['Activity', 'Gulf Visa Services operator'], ['Sponsor letter', ''], ['Invite codes', '']] as const) {
+  await tab(name);
+  if (text) await row(text).first().waitFor();
+  await page.waitForTimeout(200);
+  await shot(`company-${name.split(' ')[0].toLowerCase()}`);
+}
+await page.goBack();
+seen.backGoesToTheTabBefore = new URL(page.url()).hash.endsWith('tab=letter');
 
 // People
 await open('People');
@@ -153,12 +176,18 @@ await open('Activity');
 await page.getByText(/^1–50 of/).waitFor();
 await button('Next').click();
 await page.getByText(/^51–100 of/).waitFor();
-await pick('Result', 'Failed');
+await view('Failed');
 await page.getByText(/^1–50 of/).waitFor();
 await shot('activity');
-await pick('Result', 'All results');
+await view('All reads');
+await button('Dates: All dates').click();
+await shot('dates');
+await button('Last 7 days').click();
+await button('Dates: Last 7 days').waitFor();
+await page.waitForFunction(() => !document.querySelector('main [role=status]')?.textContent?.startsWith('0'));
+seen.lastWeek = await page.locator('main [role=status]').innerText();
+await button('Clear filters').click();
 await page.getByRole('searchbox').fill('The passport could not be read. Reference: AB03-0012 Time: now');
-await page.getByText(/ matching read/).waitFor();
 await page.waitForFunction(() => [...document.querySelectorAll('tbody code')].length > 0 && [...document.querySelectorAll('tbody code')].every((c) => c.textContent === 'AB03-0012'));
 seen.foundByReference = await page.locator('tbody code').count();
 await button('Clear filters').click();
@@ -173,7 +202,8 @@ await shot('audit');
 
 // No table is cut off on a laptop.
 const cut: string[] = [];
-for (const path of ['companies', 'people', 'invites', 'activity', 'audit']) {
+const busy = (await db.select().from(schema.orgs)).find((o) => o.name === 'Gulf Visa Services')!.id;
+for (const path of ['companies', 'people', 'invites', 'activity', 'audit', `companies/${busy}?tab=people`, `companies/${busy}?tab=activity`]) {
   await page.goto(`${url}/#/${path}`);
   await page.locator('tbody tr').first().waitFor();
   await page.locator('tbody [data-slot=skeleton]').first().waitFor({ state: 'detached' });
@@ -201,6 +231,7 @@ for (const path of ['companies', 'people', 'invites', 'activity', 'audit']) {
   await page.goto(`${url}/#/${path}`);
   await page.locator('tbody tr').first().waitFor();
   await page.locator('tbody [data-slot=skeleton]').first().waitFor({ state: 'detached' });
+  if (path === 'people') { await button('Filters').click(); await shot('phone-filters'); }
   (seen.phoneOverflow as boolean[]).push(await wide());
 }
 await page.setViewportSize({ width: 1280, height: 860 });

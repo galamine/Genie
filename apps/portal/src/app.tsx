@@ -10,11 +10,11 @@ import { Invites } from '@/pages/invites';
 import { People } from '@/pages/people';
 
 const PAGES: Page[] = [
-  { to: '/', text: 'Dashboard', icon: LayoutDashboard }, { to: '/companies', text: 'Companies', icon: Building2 }, { to: '/people', text: 'People', icon: Users },
-  { to: '/invites', text: 'Invite codes', icon: Ticket }, { to: '/activity', text: 'Activity', icon: History }, { to: '/audit', text: 'Audit log', icon: ScrollText },
+  { to: '/', text: 'Dashboard', icon: LayoutDashboard }, { to: '/companies', text: 'Companies', icon: Building2, group: 'Manage' }, { to: '/people', text: 'People', icon: Users, group: 'Manage' },
+  { to: '/invites', text: 'Invite codes', icon: Ticket, group: 'Manage' }, { to: '/activity', text: 'Activity', icon: History, group: 'Logs' }, { to: '/audit', text: 'Audit log', icon: ScrollText, group: 'Logs' },
 ];
 
-const NotFound = () => <p>This page does not exist. <Link className="font-semibold text-violet-text underline" to="/">Go to the dashboard</Link></p>;
+const NotFound = () => <p className="p-6">This page does not exist. <Link className="font-semibold text-violet-text underline" to="/">Go to the dashboard</Link></p>;
 
 // Addresses after "#", so the server only ever has to serve one page.
 const router = createHashRouter([{

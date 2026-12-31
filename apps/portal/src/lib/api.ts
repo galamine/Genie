@@ -14,6 +14,7 @@ export const signedIn = () => sessionStorage.getItem(TOKEN) !== null && me() !==
 export const useSignedIn = () => useSyncExternalStore(subscribe, signedIn);
 const me = (): Me | null => { try { return JSON.parse(sessionStorage.getItem(WHO) ?? 'null'); } catch { return null; } };
 export const whoAmI = () => me()?.name || me()?.email || 'Admin';
+export const myCompany = () => me()?.org ?? null;
 /** What to show. The server checks every request by itself. */
 export const isStaff = () => me()?.role === 'genie_admin';
 export const isCompanyAdmin = () => me()?.role === 'org_admin';

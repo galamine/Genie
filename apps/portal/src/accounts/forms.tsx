@@ -205,12 +205,14 @@ export function SettingsForm({ header }: { header: Header }) {
     toast.success('Statement details saved');
     void client.invalidateQueries();
   });
+  const [draft, setDraft] = useState(header); // what is typed now, for the preview
   const [bad, setBad] = useState('');
   const area = (label: string, name: string, value: string | null, hint: string) => (
     <Field label={label}>{(id) => <textarea id={id} name={name} rows={4} maxLength={500} placeholder={hint} defaultValue={value ?? ''} className="w-full rounded-md border border-input px-3 py-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50" />}</Field>
   );
   return (
-    <form className="grid max-w-xl gap-5 rounded-2xl border bg-card p-5" onSubmit={onSubmit}>
+    <div className="grid items-start gap-5 xl:grid-cols-2">
+    <form className="grid gap-5 rounded-2xl border bg-card p-5" onSubmit={onSubmit} onInput={(e) => { const f = new FormData(e.currentTarget); setDraft({ ...draft, address: field(f, 'address'), bankDetails: field(f, 'bankDetails') }); }}>
       {(error || bad) && <ErrorNote>{error || bad}</ErrorNote>}
       <div className="grid gap-2">
         <Label htmlFor={logoId}>Logo</Label>
@@ -226,5 +228,28 @@ export function SettingsForm({ header }: { header: Header }) {
       <p className="-mt-3 text-xs text-muted-foreground">One currency for all agencies. It cannot be changed once an amount is recorded.</p>
       <div><Button disabled={busy}>{busy ? 'Saving…' : 'Save'}</Button></div>
     </form>
+    <Preview header={{ ...draft, logo }} />
+    </div>
   );
 }
+
+/** Roughly the PDF statement (export.ts), with made-up numbers. */
+const Preview = ({ header: h }: { header: Header }) => (
+  <section aria-label="Preview" className="rounded-2xl bg-page p-5">
+    <h2 className="mb-3 text-xs font-semibold text-muted-foreground">How the statement looks</h2>
+    <div className="grid gap-5 rounded-lg border bg-card p-6 text-xs shadow-xs">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0 break-words">
+          {h.logo && <img src={h.logo} alt="" className="mb-2 max-h-12 max-w-40" />}
+          <div className="text-sm font-semibold">{h.company}</div>
+          <div className="whitespace-pre-line text-muted-foreground">{[h.address, [h.phone, h.email].filter(Boolean).join(' · ')].filter(Boolean).join('\n')}</div>
+        </div>
+        <div className="shrink-0 text-right"><div className="text-base font-semibold">Statement of account</div><div className="mt-1 font-semibold">Sample Travels</div></div>
+      </div>
+      <div className="divide-y border-y">
+        {['Opening balance', 'Visa: SAMPLE PASSENGER', 'Payment received'].map((t) => <div key={t} className="flex items-center justify-between py-2"><span>{t}</span><span className="h-2 w-14 rounded bg-secondary" /></div>)}
+      </div>
+      {h.bankDetails && <div className="break-words"><div className="font-semibold">Bank details</div><div className="whitespace-pre-line">{h.bankDetails}</div></div>}
+    </div>
+  </section>
+);
