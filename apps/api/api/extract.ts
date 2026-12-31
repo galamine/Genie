@@ -14,7 +14,7 @@ export const OPTIONS = preflight;
 
 export const POST = handle(async (req, ref) => {
   const user = await requireUser(req);
-  const portal = new URL(req.url).searchParams.get('portal') ?? 'unknown';
+  const query = new URL(req.url).searchParams, portal = query.get('portal') ?? 'unknown';
 
   let ledger = false;
   // Optional monthly cap per org
@@ -66,7 +66,7 @@ export const POST = handle(async (req, ref) => {
 
   // The passport log. A read is never lost because of it: the passenger can still be billed without an entry.
   const passenger = ledger
-    ? await logPassenger(user.orgId!, user.id, v.profile).catch((e) => { console.error(`[${ref}] passport log failed ${safeDetail(e)}`); return null; })
+    ? await logPassenger(user.orgId!, user.id, v.profile, query.get('fills') === '1').catch((e) => { console.error(`[${ref}] passport log failed ${safeDetail(e)}`); return null; })
     : null;
 
   const types = result.raw.images.map((i) => i.page_type);

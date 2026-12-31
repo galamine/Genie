@@ -90,7 +90,7 @@ Off for every company until you turn them on: admin portal → **Companies** →
 | **Agencies** | What each agency owes. The admin adds agencies here, with an opening balance |
 | **One agency** | The statement for any period, PDF and Excel, charges, payments, corrections |
 | **Reports** | Who owes what, by age (0–30, 31–60, 61–90, over 90 days), and a summary per month. Both download as Excel |
-| **Passport log** | Every passport read, as Not billed, Billed or No charge |
+| **Passport log** | Every passport read. **Not billed**: Genie filled the visa form, and there is no charge yet. **Read only**: read, but never filled, such as a test. Then **Billed** and **No charge** |
 | **Staff** (admin) | Invite operators, turn them off, make password reset codes. A company admin has this page even without agency accounts |
 | **Statement details** (admin) | Logo, address, bank details and currency |
 
@@ -100,7 +100,9 @@ Off for every company until you turn them on: admin portal → **Companies** →
 - An agency can have a **usual visa price**, filled in for each new charge, and a **credit limit**. Going over the limit only shows a warning. The admin sets both on the agency's **Details** tab.
 - "Who owes what" counts payments against the oldest charges first.
 - Moving from Excel: **Agencies** → **Import from Excel**. Download the sample there, fill in each agency with what it owes and the date of the move, and choose the file. Every row is checked first, and nothing is saved until all rows are right. Then check each balance against the sheet.
-- Passengers who were never billed are removed after 90 days. A daily Vercel cron job (`vercel.json`) does this, and so does every passport read.
+- After a read, the extension says that the passport was added to the log. **New applicant** asks what to do with a filled passenger who is not billed: bill now, bill later or no charge.
+- A passenger moves from Read only to Not billed when Genie fills the passport number on the Travel Document Details page. Reads from an extension older than this are Not billed from the start. Genie cannot see whether the visa was submitted.
+- Passengers who were never billed are removed after 90 days, or 30 days while Read only. A daily Vercel cron job (`vercel.json`) does this, and so does every passport read.
 
 ### Forgotten passwords
 
@@ -184,7 +186,7 @@ Genie also runs on `file:///` pages. In `chrome://extensions` → Genie → **De
 ## Privacy
 
 - Passport images are processed in memory and are never stored. The usage log and telemetry hold **no personal data**: only counts, field ids and outcomes. The sponsor letter is filled in the browser, so the filled letter never reaches Genie's server.
-- Only for a company with **agency accounts** on, Genie stores three details of each passenger: name, passport number and nationality. Only that company's people can see them, not Galamane staff in the portal. Never-billed passengers are removed after 90 days; billed ones stay in the accounts.
+- Only for a company with **agency accounts** on, Genie stores three details of each passenger: name, passport number and nationality. Only that company's people can see them, not Galamane staff in the portal. Never-billed passengers are removed after 90 days, or 30 days if they were only read; billed ones stay in the accounts.
 - Applicant data lives in `chrome.storage.session` (cleared when the browser closes). The login token lives in `chrome.storage.local` for 7 days.
 - Secrets live only in Vercel environment variables, never in the repo or the extension.
 - **Never commit** real saved portal pages or passport scans. `samples/`, `fixtures-private/` and `*.private.html` are git-ignored.

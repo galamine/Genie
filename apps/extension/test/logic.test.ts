@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Profile } from '@genie/profile';
-import { applyEdit, approvedArabic, arabicKey, blockers, canConfirm, effectiveStatus, pageState, pageValues, startView, surnameChoice } from '../src/panel/logic';
+import { applyEdit, approvedArabic, arabicKey, blockers, canConfirm, effectiveStatus, logStage, pageState, pageValues, portalStarted, startView, surnameChoice } from '../src/panel/logic';
 import { letterKey, letterValues } from '../src/panel/letter';
 import { omanEvisa } from '../src/portals/oman-evisa';
 import type { Applicant } from '../src/panel/store';
@@ -16,6 +16,24 @@ const applicant = (over: Partial<Applicant> = {}): Applicant => ({
   images: { front: null, last: null }, result: null, profile, confirmed: [],
   status: { dateOfExpiry: { status: 'verified', reason: '' }, dateOfIssue: { status: 'review', reason: 'Printed page only' } },
   extra: { email: '', phone: '', phoneCode: '+91' }, ...over,
+});
+describe('logStage', () => {
+  const logged = (filled?: boolean, billed = false) => ({ result: { passenger: { id: 'p1', billed, filled } } }) as unknown as Partial<Applicant>;
+  const page = (step: string, id: string, outcome: 'filled' | 'rejected') => ({ fills: { [step]: { items: [{ id, label: '', outcome, detail: '' }], values: '' } } });
+  it('counts as filled only when the passport number went in', () => {
+    expect(portalStarted(applicant(page('1', 'passportNo', 'filled')))).toBe(true);
+    for (const other of [page('1', 'passportNo', 'rejected'), page('1', 'givenName', 'filled'), page('2', 'passportNo', 'filled'), {}]) expect(portalStarted(applicant(other))).toBe(false);
+  });
+  it('follows the passport log', () => {
+    expect(logStage(applicant(logged(false)))).toBe('read');
+    expect(logStage(applicant({ ...logged(false), ...page('1', 'passportNo', 'filled') }))).toBe('unbilled');
+    expect(logStage(applicant({ ...logged(false), fillLogged: true }))).toBe('unbilled');
+    expect(logStage(applicant(logged(true)))).toBe('unbilled');
+    expect(logStage(applicant(logged(undefined)))).toBe('unbilled'); // an older server
+    expect(logStage(applicant(logged(false, true)))).toBe('billed');
+    expect(logStage(applicant({ charge: { agency: 'A', amount: '1' } }))).toBe('billed');
+    expect(logStage(applicant())).toBe('missing');
+  });
 });
 const blocked = (a: Applicant) =>
   blockers(a, null, { profile: a.profile!, extra: a.extra, defaults: { applying: 'OMN', lastDest: 'OMN', residence: 'IND' } });

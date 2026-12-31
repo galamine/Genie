@@ -45,7 +45,7 @@ export const ExtractResponseSchema = z.object({
   warnings: z.array(z.string()),
   mrz: z.object({ present: z.boolean(), checkDigitsValid: z.boolean() }),
   /** The entry in the company's passport log. Null when accounts are off, or the entry could not be saved. */
-  passenger: z.object({ id: z.string(), billed: z.boolean() }).nullable().optional(),
+  passenger: z.object({ id: z.string(), billed: z.boolean(), filled: z.boolean() }).nullable().optional(),
   /** Suggested Arabic spelling, for passports that need it. An operator must check it. */
   arabic: z.object({ givenNames: z.string().nullable(), surname: z.string().nullable(), placeOfBirth: z.string().nullable(), placeOfIssue: z.string().nullable(), motherName: z.string().nullable() }).nullable().optional(),
 });

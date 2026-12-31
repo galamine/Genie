@@ -208,6 +208,15 @@ The client's six answers were not filled in on the document we received, so our 
 - **Reset codes** instead of email: one use, 24 hours, stored as a hash, and a new code replaces the old one. Using one signs out every device and ends a login lock. No code can be made for a Genie admin.
 - **Staff page:** a company admin can change operators of their own company only. Who becomes an admin stays with Galamane.
 - **Usual price and credit limit** are kept in the change history. The limit warns and never blocks.
+
+## Read only passports (2026-12-31)
+**Run `db:push` before deploying:** `passengers` gets the column `read_only`. Then deploy, then give operators the new extension.
+- **Why:** every read was logged as Not billed, so tests looked like unpaid visas.
+- **Filled** = the passport number went into page 1. Later pages are often typed by hand, and a test under Not billed is cheaper to fix than a missed visa.
+- The extension adds `fills=1` to a read to say that it reports fills. Without it a read is Not billed, so an old extension never hides a real visa.
+- Nothing goes back to Read only: not a second read, a cancelled charge, or an undone No charge.
+- The "filled" message is sent again with each fill until it arrives, and **Bill later** waits for it.
+- Test reads still count towards the monthly limit.
 - **Who owes what:** payments clear the oldest charges first. An opening balance is as old as its date. An advance is used up before anything counts as owed.
 - **Monthly summary** goes by the date of the entry. Cancelled entries and opening balances are not counted.
 - **Arabic in the PDF:** the PDF library puts Arabic words, numbers and brackets in the wrong order, so `accounts/arabic.ts` orders them. The Arabic font is loaded only when a statement needs it.
