@@ -6,6 +6,7 @@ import { type Change, useLog } from '@/lib/api';
 import { dateTime, num, plural } from '@/lib/format';
 
 const ROLE: Record<string, string> = { operator: 'Operator', org_admin: 'Company admin' };
+const LETTER: Record<string, string> = { added: 'Added', replaced: 'Replaced', moved: 'Values moved', removed: 'Removed' };
 const limit = (v: unknown) => (typeof v === 'number' ? num(v) : 'No limit');
 const onOff = (v: unknown) => (v ? 'On' : 'Off');
 const role = (v: unknown) => ROLE[String(v)] ?? String(v);
@@ -14,6 +15,7 @@ function describe(c: Change): [what: string, change: string] {
     case 'company.limit': return ['Monthly limit', `${limit(c.before)} → ${limit(c.after)}`];
     case 'company.active': return ['Company access', `${onOff(c.before)} → ${onOff(c.after)}`];
     case 'company.ledger': return ['Agency accounts', `${onOff(c.before)} → ${onOff(c.after)}`];
+    case 'company.letter': return ['Sponsor letter', LETTER[String(c.after)] ?? String(c.after)];
     case 'user.role': return ['Role', `${role(c.before)} → ${role(c.after)}`];
     case 'user.active': return ['Person access', `${onOff(c.before)} → ${onOff(c.after)}`];
     case 'user.reset': return ['Password reset code', 'Created'];

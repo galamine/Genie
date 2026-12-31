@@ -1,7 +1,7 @@
 import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
 import { KeyRound, LogOut, type LucideIcon, Menu, RefreshCw } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { NavLink, Outlet } from 'react-router';
 import { PasswordDialog } from '@/components/dialogs';
 import { Button } from '@/components/ui/button';
@@ -38,7 +38,7 @@ const Logo = () => <img src="/genie-wordmark.svg" alt="genie" className="h-8" />
 export interface Page { to: string; text: string; icon: LucideIcon; count?: number }
 
 /** The frame around every page: menu, account and refresh. Used by the admin portal and the companies' portal. */
-export function Shell({ pages }: { pages: Page[] }) {
+export function Shell({ pages, banner }: { pages: Page[]; banner?: ReactNode }) {
   const [menu, setMenu] = useState(false);
   return (
     <div className="min-h-dvh lg:pl-60">
@@ -59,7 +59,7 @@ export function Shell({ pages }: { pages: Page[] }) {
           </Sheet>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl p-4 sm:p-6"><Outlet /></main>
+      <main className="mx-auto max-w-6xl p-4 sm:p-6">{banner}<Outlet /></main>
     </div>
   );
 }

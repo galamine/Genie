@@ -41,6 +41,9 @@ export interface Month { currency: Currency; month: string; agencies: Monthly[];
 export const useAges = (on: string) => useQuery({ queryKey: ['ages', on], queryFn: get<Ages>('ages', { on }), placeholderData: (old) => old });
 export const useMonth = (month: string) => useQuery({ queryKey: ['month', month], queryFn: get<Month>('month', { month }), placeholderData: (old) => old });
 
+/** Whether Galamane has added the company's sponsor letter. */
+export const useHasLetter = () => useQuery({ queryKey: ['company'], queryFn: () => api<{ hasLetter: boolean }>('/api/company'), select: (d) => d.hasLetter });
+
 export interface Repeat { date: string; agency: string }
 export const change = (body: { do: string } & Record<string, unknown>) => api<{ saved: boolean; repeat?: Repeat }>('/api/company', 'POST', body);
 

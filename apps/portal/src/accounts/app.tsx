@@ -1,20 +1,22 @@
 import { BarChart3, BookUser, FileText, Landmark, Users } from 'lucide-react';
 import { createHashRouter, Link, Navigate, RouterProvider } from 'react-router';
 import { Agencies } from '@/accounts/agencies';
-import { useAgencies, useSettings } from '@/accounts/data';
+import { useAgencies, useHasLetter, useSettings } from '@/accounts/data';
 import { SettingsForm } from '@/accounts/forms';
 import { Passports } from '@/accounts/passports';
 import { Reports } from '@/accounts/reports';
 import { Staff } from '@/accounts/staff';
 import { StatementPage } from '@/accounts/statement';
 import { ErrorNote, PageHead } from '@/components/bits';
+import { LetterBanner } from '@/components/letter-banner';
 import { Shell } from '@/components/shell';
 import { Skeleton } from '@/components/ui/skeleton';
 import { hasAccounts, isCompanyAdmin } from '@/lib/api';
 
 function CompanyShell() {
   const on = hasAccounts(), { data } = useAgencies(on);
-  return <Shell pages={[
+  const hasLetter = useHasLetter().data;
+  return <Shell banner={hasLetter === false && <LetterBanner />} pages={[
     ...(on ? [{ to: '/', text: 'Agencies', icon: Landmark }, { to: '/passports', text: 'Passport log', icon: BookUser, count: data?.unbilled }, { to: '/reports', text: 'Reports', icon: BarChart3 }] : []),
     ...(isCompanyAdmin() ? [{ to: '/staff', text: 'Staff', icon: Users }] : []),
     ...(on && isCompanyAdmin() ? [{ to: '/settings', text: 'Statement details', icon: FileText }] : []),

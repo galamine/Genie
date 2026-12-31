@@ -1,3 +1,4 @@
+import type { LetterTemplate } from '@genie/profile';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
@@ -50,6 +51,8 @@ export async function signIn(email: string, password: string) {
 // ---- Data ----
 export interface Company {
   id: string; name: string; active: boolean; ledger: boolean; monthlyCap: number | null; createdAt: string; country: string | null; contactName: string | null;
+  /** When the sponsor letter was last changed. Null = no letter. */
+  letterAt: string | null;
   phone: string | null; email: string | null; licenceNo: string | null; users: number; readsThisMonth: number; failedThisMonth: number; lastRead: string | null;
 }
 export type Role = 'genie_admin' | 'org_admin' | 'operator';
@@ -73,7 +76,7 @@ export interface Read {
   portal: string; orgId: string | null; company: string | null; person: string | null; email: string;
 }
 export interface Change {
-  id: string; createdAt: string; action: 'company.limit' | 'company.active' | 'company.ledger' | 'user.role' | 'user.active' | 'user.reset' | 'invite.create' | 'invite.cancel';
+  id: string; createdAt: string; action: 'company.limit' | 'company.active' | 'company.ledger' | 'company.letter' | 'user.role' | 'user.active' | 'user.reset' | 'invite.create' | 'invite.cancel';
   subject: string; before: unknown; after: unknown; orgId: string | null; company: string | null; actor: string | null; actorEmail: string;
 }
 interface Paged<T> { rows: T[]; total: number; pageSize: number }
@@ -83,6 +86,9 @@ const query = (params: Params) =>
   new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])).toString();
 
 export const useCompanies = () => useQuery({ queryKey: ['companies'], queryFn: () => api<{ companies: Company[] }>('/api/admin/companies'), select: (d) => d.companies });
+/** Signed and stamped, so it is loaded only when opened and not kept after that. */
+export const useLetter = (company: string, enabled: boolean) =>
+  useQuery({ queryKey: ['letter', company], queryFn: () => api<{ letter: LetterTemplate | null }>(`/api/admin/companies?letter=${company}`), enabled, staleTime: 0, gcTime: 0, refetchOnWindowFocus: false });
 export const usePeople = () => useQuery({ queryKey: ['users'], queryFn: () => api<{ users: Person[] }>('/api/admin/users'), select: (d) => d.users });
 export const useInvites = () => useQuery({ queryKey: ['invites'], queryFn: () => api<{ invites: Invite[] }>('/api/admin/invites'), select: (d) => d.invites });
 /** Refreshes itself every minute while the tab is open. */
@@ -104,5 +110,7 @@ export function useChange() {
     setBusy(false);
     if (signedIn()) await client.invalidateQueries();
   };
-  return { run, busy };
+  /** For a change that was already made somewhere else, such as in a dialog that shows its own errors. */
+  const refresh = async (done: string) => { toast.success(done); await client.invalidateQueries(); };
+  return { run, busy, refresh };
 }

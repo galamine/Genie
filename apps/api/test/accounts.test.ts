@@ -301,6 +301,43 @@ describe('dashboard and activity', () => {
     for (const o of [mine, other]) await testDb.delete(schema.orgs).where(eq(schema.orgs.id, o.id)); // later tests count companies
   });
 
+  it('lets only Galamane admins add, move, replace and remove a sponsor letter, and logs each change', async () => {
+    const [o] = await testDb.insert(schema.orgs).values({ name: 'Letters Ltd' }).returning();
+    const [u] = await testDb.insert(schema.users).values({ email: 'letters@example.com', passwordHash: 'x', orgId: o.id, role: 'org_admin' }).returning();
+    const own = await signToken(u.id), q = `?letter=${o.id}`, spot = { x: 0.5, y: 0.5 };
+    const layout = { name: spot, nationality: spot, passportNumber: spot, dateOfBirth: spot, size: 0.015, left: 0.1 };
+    const one = 'data:image/jpeg;base64,/9j/AAAA', two = 'data:image/png;base64,iVBORw0KGgoAAAA', good = { id: o.id, image: one, layout };
+    for (const token of [own, undefined]) {
+      expect((await call(companies.GET, undefined, token, 'GET', q)).status).toBe(token ? 403 : 401);
+      expect((await call(companies.PUT, good, token, 'PUT')).status).toBe(token ? 403 : 401);
+      expect((await call(companies.DELETE, undefined, token, 'DELETE', q)).status).toBe(token ? 403 : 401);
+    }
+    const missing = async () => [(await call(companies.GET, undefined, admin, 'GET')).body.companies.find((c: any) => c.id === o.id).letterAt === null, !(await call(company.GET, undefined, own, 'GET')).body.hasLetter];
+    expect(await missing()).toEqual([true, true]);
+    expect((await call(companies.GET, undefined, admin, 'GET', q)).body).toEqual({ letter: null });
+
+    const bad = [{ image: 'data:image/svg+xml;base64,AAAA' }, { image: 'data:image/jpeg;base64,AAAA' }, { image: 'https://example.com/a.jpg' }, { image: one + 'A'.repeat(2_800_000) },
+      { layout: { ...layout, name: { x: 1.2, y: 0.5 } } }, { layout: { ...layout, left: 0.6 } }, { layout: { ...layout, extra: 1 } }];
+    for (const b of bad) expect((await call(companies.PUT, { ...good, ...b }, admin, 'PUT')).body.code).toBe('LETTER_DETAILS');
+    expect((await call(companies.PUT, { ...good, id: '00000000-0000-4000-8000-000000000000' }, admin, 'PUT')).status).toBe(404);
+
+    expect((await call(companies.PUT, good, admin, 'PUT')).status).toBe(200);
+    expect(await missing()).toEqual([false, false]);
+    expect((await call(companies.GET, undefined, admin, 'GET', q)).body).toEqual({ letter: { image: one, layout } });
+    expect(JSON.stringify((await call(companies.GET, undefined, admin, 'GET')).body)).not.toContain('base64');
+    await call(companies.PUT, { ...good, layout: { ...layout, size: 0.02 } }, admin, 'PUT');
+    await call(companies.PUT, { ...good, image: two }, admin, 'PUT');
+    expect((await call(company.GET, undefined, own, 'GET', '?letter=1')).body).toEqual({ letter: { image: two, layout } });
+    for (let i = 0; i < 2; i++) expect((await call(companies.DELETE, undefined, admin, 'DELETE', q)).status).toBe(200);
+    expect(await missing()).toEqual([true, true]);
+
+    const log = await testDb.select().from(schema.adminAudit).where(eq(schema.adminAudit.orgId, o.id));
+    expect(log.map((l) => [l.action, l.subject, l.after]).sort()).toEqual(['added', 'moved', 'removed', 'replaced'].map((a) => ['company.letter', 'Letters Ltd', a]));
+    await testDb.delete(schema.adminAudit).where(eq(schema.adminAudit.orgId, o.id));
+    await testDb.delete(schema.users).where(eq(schema.users.id, u.id));
+    await testDb.delete(schema.orgs).where(eq(schema.orgs.id, o.id)); // later tests count companies
+  });
+
   it('reads a passport from the front page alone, but not from the last page alone', async () => {
     const [u] = await testDb.insert(schema.users).values({ email: 'front@example.com', passwordHash: 'x' }).returning();
     const token = await signToken(u.id);

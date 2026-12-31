@@ -1,6 +1,7 @@
 import { type SQL, sql } from 'drizzle-orm';
-import type { AuditAction } from './schema.js';
 import { db } from './db.js';
+import type { LetterLayout } from './profile.js';
+import type { AuditAction } from './schema.js';
 
 /**
  * Admin changes and their audit rows, whether made by Galamane or by a company's own admin (lib/staff.ts). Each function is one SQL statement, so a change can never be saved without its
@@ -40,6 +41,37 @@ export function changeUser(actorId: string, id: string, set: { active?: boolean;
   if (set.active !== undefined) fields.push({ column: 'active', action: 'user.active', value: set.active });
   if (set.role !== undefined) fields.push({ column: 'role', action: 'user.role', value: set.role });
   return change('users', id, actorId, sql`old.org_id`, sql`old.email`, fields);
+}
+
+/** Adds or replaces a company's sponsor letter. The log says what was done, never what is on the letter. Returns false if there is no such company. */
+export async function saveLetter(actorId: string, orgId: string, image: string, layout: LetterLayout): Promise<boolean> {
+  const res = await db().execute(sql`
+    with org as (select id, name from orgs where id = ${orgId}::uuid),
+    old as (select image from org_letters where org_id = ${orgId}::uuid),
+    saved as (
+      insert into org_letters (org_id, image, layout, updated_at) select id, ${image}::text, ${json(layout)}, now() from org
+      on conflict (org_id) do update set image = excluded.image, layout = excluded.layout, updated_at = excluded.updated_at
+    ),
+    logged as (
+      insert into admin_audit (actor_id, action, org_id, subject, after)
+      select ${actorId}::uuid, 'company.letter', id, name,
+        to_jsonb(case when not exists (select 1 from old) then 'added' when (select image from old) = ${image}::text then 'moved' else 'replaced' end)
+      from org
+    )
+    select id from org`);
+  return res.rows.length > 0;
+}
+
+/** Returns false if the company had no letter. */
+export async function removeLetter(actorId: string, orgId: string): Promise<boolean> {
+  const res = await db().execute(sql`
+    with removed as (delete from org_letters where org_id = ${orgId}::uuid returning org_id),
+    logged as (
+      insert into admin_audit (actor_id, action, org_id, subject, after)
+      select ${actorId}::uuid, 'company.letter', o.id, o.name, '"removed"'::jsonb from removed r join orgs o on o.id = r.org_id
+    )
+    select org_id from removed`);
+  return res.rows.length > 0;
 }
 
 export async function createInvite(actorId: string, i: { codeHash: string; hint: string; orgId: string | null; maxUses: number; expiresAt: Date }) {

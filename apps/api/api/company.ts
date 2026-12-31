@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db, schema } from '../lib/db.js';
 import { handle, HttpError, json, preflight, readBody, requireUser } from '../lib/http.js';
 import { changeLedger, readLedger } from '../lib/ledger.js';
@@ -27,10 +27,10 @@ export const GET = handle(async (req) => {
     const [letter] = user.orgId ? await db().select({ image: orgLetters.image, layout: orgLetters.layout }).from(orgLetters).where(eq(orgLetters.orgId, user.orgId)).limit(1) : [];
     return json(req, { letter: letter ?? null });
   }
-  const [row] = user.orgId ? await db().select({ ...profile, id: orgs.id, monthlyCap: orgs.monthlyCap, ledger: orgs.ledger }).from(orgs).where(eq(orgs.id, user.orgId)).limit(1) : [];
+  const [row] = user.orgId ? await db().select({ ...profile, id: orgs.id, monthlyCap: orgs.monthlyCap, ledger: orgs.ledger, hasLetter: sql<boolean>`exists (select 1 from org_letters l where l.org_id = "orgs"."id")` }).from(orgs).where(eq(orgs.id, user.orgId)).limit(1) : [];
   if (!row) return json(req, { company: null, complete: true, canEdit: false, limitReached: false, ledger: false });
-  const { id, monthlyCap, ledger, ...company } = row;
-  return json(req, { company, complete: companyComplete(company), canEdit: user.role !== 'operator', limitReached: await limitReached(id, monthlyCap), ledger: ledger && user.role !== 'genie_admin' });
+  const { id, monthlyCap, ledger, hasLetter, ...company } = row;
+  return json(req, { company, complete: companyComplete(company), canEdit: user.role !== 'operator', limitReached: await limitReached(id, monthlyCap), ledger: ledger && user.role !== 'genie_admin', hasLetter });
 });
 
 export const PUT = handle(async (req) => {

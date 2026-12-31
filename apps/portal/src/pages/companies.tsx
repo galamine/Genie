@@ -1,7 +1,7 @@
 import { Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { CompanyChip, companyStatus, ErrorNote, PageHead, Pick, SearchBox } from '@/components/bits';
+import { Chip, CompanyChip, companyStatus, ErrorNote, PageHead, Pick, SearchBox } from '@/components/bits';
 import { type Columns, columnsFor, DataTable } from '@/components/data-table';
 import { InviteDialog } from '@/components/dialogs';
 import { Button } from '@/components/ui/button';
@@ -21,7 +21,7 @@ const columns: Columns<Company> = [
   col.accessor('failedThisMonth', { header: 'Failed', cell: (c) => num(c.getValue()) }),
   col.accessor((c) => time(c.lastRead), { id: 'last', header: 'Last read', cell: ({ row }) => ago(row.original.lastRead) }),
   col.accessor((c) => time(c.createdAt), { id: 'joined', header: 'Joined', cell: ({ row }) => date(row.original.createdAt) }),
-  col.accessor(companyStatus, { id: 'status', header: 'Status', cell: ({ row }) => <CompanyChip company={row.original} /> }),
+  col.accessor(companyStatus, { id: 'status', header: 'Status', cell: ({ row: { original: c } }) => <span className="flex flex-wrap gap-1"><CompanyChip company={c} />{!c.letterAt && <Chip tone="warn">Letter missing</Chip>}</span> }),
 ];
 
 export function Companies() {

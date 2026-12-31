@@ -11,7 +11,8 @@
     "./errors": "./src/errors.ts",
     "./arabic": "./src/arabic.ts",
     "./money": "./src/money.ts",
-    "./countries": "./src/countries.ts"
+    "./countries": "./src/countries.ts",
+    "./letter-draw": "./src/letter-draw.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."
