@@ -94,9 +94,17 @@ Off for every company until you turn them on: admin portal → **Companies** →
 
 ### A company's sponsor letter
 
-Genie writes the applicant's name, nationality (in Arabic), passport number and date of birth onto the company's own signed letter. Each company has its own; without one, the operator adds the letter in the portal.
+Genie writes the applicant's name, nationality (in Arabic), passport number and date of birth onto the company's own signed letter. Each company has its own; without one, the operator adds the letter in the visa portal.
 
-The scan carries a signature and stamp, so keep it out of git (`samples/` is ignored). You need the scan (JPG or PNG, up to 2 MB) and a layout file that says where the four values go:
+In the admin portal, open the company and use the **Sponsor letter** card (Galamane admins only):
+
+1. **Add letter**: choose a JPG, PNG or PDF. For a PDF with several pages, pick the page.
+2. Drag the four sample values into their blanks, or use the arrow keys. Set the text size and the left limit, and try a long name.
+3. **Save letter**. It opens once all four values are placed.
+
+**View** also moves the values without a new scan. **Replace** keeps the old letter until you save; **Remove** deletes it. Genie keeps no old copy, so keep the originals. Operators who have Genie open must close and reopen it to get a change. Companies without a letter show **Letter missing** in the list, and their own portal shows a banner.
+
+The same can be done with a script. The scan carries a signature and stamp, so keep it out of git (`samples/` is ignored). You need the scan (JPG or PNG, up to 2 MB) and a layout file that says where the four values go:
 
 ```json
 {
@@ -155,6 +163,7 @@ Genie also runs on `file:///` pages. In `chrome://extensions` → Genie → **De
 | `npm test` | MRZ / verification rules (Vitest), and the fill engine filling the anonymised step 1 and 2 pages and attaching files on step 3 in headless Chromium |
 | `npm run build -w @genie/portal`, then `npx tsx apps/api/test/portal-smoke.ts samples` | Drives the built admin portal in Chromium with an in-memory database |
 | the same build, then `npx tsx apps/api/test/accounts-smoke.ts samples` | Drives a company's agency accounts the same way, and saves a statement as PDF and Excel |
+| the same build, then `npx tsx apps/api/test/letter-smoke.ts samples` | Drives the sponsor letter screen: add, place, view, replace from a PDF, remove |
 | `npm run smoke` | Loads the built extension in Chromium and drives the panel with a mocked API: signup, company form, settings, login, upload, extract, review, edits, fill, sponsor letter, attach, visa charge, reload, new applicant |
 | `npm run fixtures -w @genie/extension -- <step1.html> <step2.html> <step3.html>` | Rebuilds the fixtures from saved portal pages. It removes all values and **refuses to write** if any original value is still present |
 

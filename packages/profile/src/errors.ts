@@ -30,6 +30,7 @@ export const ERRORS = {
   PASSWORD_MISMATCH: { title: 'The new passwords do not match', help: 'Type the same new password twice.', action: 'none' },
   COMPANY_DETAILS: { title: 'The company profile is not complete', help: 'Fill in the company name, country, contact person, phone and email.', action: 'none' },
   NOT_ALLOWED: { title: 'You do not have access to this', help: 'Ask your company admin or Galamane.', action: 'none' },
+  LETTER_DETAILS: { title: 'The sponsor letter could not be saved', help: 'Use a JPG, PNG or PDF of the letter, and check that every value is on the page.', action: 'none' },
   // Agency accounts
   LEDGER_OFF: { title: 'Agency accounts are not turned on', help: 'Ask Galamane to turn them on for your company.', action: 'none' },
   LEDGER_DETAILS: { title: 'Some details are missing or not right', help: 'Check the agency, amount and date, and the passenger for a visa charge. A date cannot be in the future.', action: 'none' },

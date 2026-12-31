@@ -32,6 +32,9 @@ export const useStatement = (agency: string, from: string, to: string) =>
 export const useCorrections = (agency: string) => useQuery({ queryKey: ['corrections', agency], queryFn: get<{ rows: Correction[]; currency: Currency }>('changes', { agency }) });
 export const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: get<Header>('settings') });
 
+/** Whether Galamane has added the company's sponsor letter. */
+export const useHasLetter = () => useQuery({ queryKey: ['company'], queryFn: () => api<{ hasLetter: boolean }>('/api/company'), select: (d) => d.hasLetter });
+
 export interface Repeat { date: string; agency: string }
 export const change = (body: { do: string } & Record<string, unknown>) => api<{ saved: boolean; repeat?: Repeat }>('/api/company', 'POST', body);
 
