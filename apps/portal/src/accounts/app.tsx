@@ -1,18 +1,20 @@
 import { BookUser, FileText, Landmark } from 'lucide-react';
 import { createHashRouter, Link, RouterProvider } from 'react-router';
 import { Agencies } from '@/accounts/agencies';
-import { useAgencies, useSettings } from '@/accounts/data';
+import { useAgencies, useHasLetter, useSettings } from '@/accounts/data';
 import { SettingsForm } from '@/accounts/forms';
 import { Passports } from '@/accounts/passports';
 import { StatementPage } from '@/accounts/statement';
 import { ErrorNote, PageHead } from '@/components/bits';
+import { LetterBanner } from '@/components/letter-banner';
 import { Shell } from '@/components/shell';
 import { Skeleton } from '@/components/ui/skeleton';
 import { isCompanyAdmin } from '@/lib/api';
 
 function CompanyShell() {
   const { data } = useAgencies();
-  return <Shell pages={[
+  const hasLetter = useHasLetter().data;
+  return <Shell banner={hasLetter === false && <LetterBanner />} pages={[
     { to: '/', text: 'Agencies', icon: Landmark }, { to: '/passports', text: 'Passport log', icon: BookUser, count: data?.unbilled },
     ...(isCompanyAdmin() ? [{ to: '/settings', text: 'Statement details', icon: FileText }] : []),
   ]} />;

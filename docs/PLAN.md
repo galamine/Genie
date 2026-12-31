@@ -179,6 +179,14 @@ Built 2026-12-28, still to be proven on the live portal:
 - Arabic country names come from the portal's own nationality list. A country missing from it (for example Pakistan) has no filled letter: the operator adds it by hand.
 - Portal dialogs are `position: fixed`, which the old check could not see. Fixed for all steps.
 
+### Sponsor letter screen (agreed 2026-12-31)
+- Galamane admins add, view, move, replace and remove letters on the company page. This relaxes the rule above: a letter is sent to its company's signed-in users and to Galamane admins. The script still works.
+- JPG, PNG or PDF. The browser turns the file into one JPG before sending it. The PDF reader runs without WebAssembly, so the content security policy did not change.
+- The portal and the extension draw the letter with the same code (`packages/profile/src/letter-draw.ts`).
+- Replacing keeps no old copy. The audit log says added, moved, replaced or removed, and never holds the image.
+- A missing letter shows in the admin portal and in the company's own portal, which only companies with agency accounts can open.
+- Left out for now: companies adding their own letter, an earlier warning in the extension, and refreshing Genie panels that are already open.
+
 ## Agency accounts (accepted by the client 2026-12-30)
 Replaces the client's Excel sheet for travel agencies. The client's requirements document is the scope; what follows is how it was built.
 - **Off by default, per company.** Genie stored no passport details before this. Only a company that agreed gets it, through a switch in the admin portal that is written to the audit log.

@@ -11,6 +11,6 @@ export const LetterLayoutSchema = z.object({
   size: z.number().min(0.005).max(0.05),
   /** Text never goes further left than this; a long name gets smaller instead. */
   left: part,
-}).strict();
+}).strict().refine((l) => [l.name, l.nationality, l.passportNumber, l.dateOfBirth].every((s) => s.x > l.left), 'Every value must start to the right of the left limit');
 export type LetterLayout = z.infer<typeof LetterLayoutSchema>;
 export interface LetterTemplate { image: string; layout: LetterLayout }

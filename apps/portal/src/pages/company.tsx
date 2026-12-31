@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router';
 import { CompanyChip, Confirm, ErrorNote, PageHead, PeriodSwitch } from '@/components/bits';
 import { DataTable } from '@/components/data-table';
 import { InviteDialog } from '@/components/dialogs';
+import { LetterCard } from '@/components/letter';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -97,6 +98,7 @@ export function CompanyPage() {
       {error && <ErrorNote retry={() => { void stats.refetch(); people.refetch(); void invites.refetch(); }}>{error.message}</ErrorNote>}
       <div className="mb-4 grid gap-4 lg:grid-cols-2"><Limit company={company} /><Profile company={company} /></div>
       <Accounts company={company} />
+      <LetterCard company={company} />
       <div className="mt-6 mb-3 flex items-center justify-between"><h2 className="text-base font-semibold">Usage</h2><PeriodSwitch value={days} onChange={setDays} /></div>
       <Tiles stats={stats.data} scope="people" />
       <div className="mt-4 grid gap-4 lg:grid-cols-3">

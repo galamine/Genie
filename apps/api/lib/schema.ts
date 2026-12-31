@@ -26,7 +26,7 @@ export const orgs = pgTable('orgs', {
 /** A company's signed sponsor letter. Its own table, so the image is only read when a letter is asked for. */
 export const orgLetters = pgTable('org_letters', {
   orgId: uuid('org_id').primaryKey().references(() => orgs.id),
-  /** Data URL. Carries a signature and stamp: only ever sent to that company's signed-in people. */
+  /** Data URL. Carries a signature and stamp: only ever sent to that company's signed-in people and to Galamane admins. */
   image: text('image').notNull(),
   layout: jsonb('layout').$type<LetterLayout>().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -97,7 +97,7 @@ export const loginAttempts = pgTable('login_attempts', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-export type AuditAction = 'company.limit' | 'company.active' | 'company.ledger' | 'user.role' | 'user.active' | 'invite.create' | 'invite.cancel';
+export type AuditAction = 'company.limit' | 'company.active' | 'company.ledger' | 'company.letter' | 'user.role' | 'user.active' | 'invite.create' | 'invite.cancel';
 
 /** What Genie admins changed in the portal. Written in the same SQL statement as the change (lib/audit.ts). */
 export const adminAudit = pgTable('admin_audit', {
