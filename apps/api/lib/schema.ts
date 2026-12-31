@@ -97,9 +97,9 @@ export const loginAttempts = pgTable('login_attempts', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-export type AuditAction = 'company.limit' | 'company.active' | 'company.ledger' | 'user.role' | 'user.active' | 'invite.create' | 'invite.cancel';
+export type AuditAction = 'company.limit' | 'company.active' | 'company.ledger' | 'user.role' | 'user.active' | 'user.reset' | 'invite.create' | 'invite.cancel';
 
-/** What Genie admins changed in the portal. Written in the same SQL statement as the change (lib/audit.ts). */
+/** What Genie admins changed in the portal, and what company admins changed about their staff. Written in the same SQL statement as the change (lib/audit.ts). */
 export const adminAudit = pgTable('admin_audit', {
   id: uuid('id').primaryKey().defaultRandom(),
   actorId: uuid('actor_id').notNull().references(() => users.id),
@@ -112,7 +112,7 @@ export const adminAudit = pgTable('admin_audit', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-/** Used from Dec 28 (forgot / reset password). Stores a hash of the token, never the token. */
+/** Reset codes (lib/resets.ts). Only a hash is stored, so a code can be shown once, when it is created. */
 export const passwordResets = pgTable('password_resets', {
   id: uuid('id').primaryKey().defaultRandom(),
   userId: uuid('user_id').notNull().references(() => users.id),
@@ -139,6 +139,10 @@ export const agencies = pgTable('agencies', {
   name: text('name').notNull(),
   /** false = no new charges or payments. Its statement stays. */
   active: boolean('active').notNull().default(true),
+  /** Fills in the amount of a new charge. In the currency's smallest unit, like the limit. */
+  usualPrice: bigint('usual_price', { mode: 'number' }),
+  /** Genie warns, and never blocks, when a charge takes the balance above this. */
+  creditLimit: bigint('credit_limit', { mode: 'number' }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex('agencies_name').on(t.orgId, sql`lower(${t.name})`)]);
 

@@ -22,7 +22,8 @@ export const ERRORS = {
   SESSION_EXPIRED: { title: 'Please sign in again', help: 'Your session ended. The current applicant is still saved.', action: 'login' },
   ACCOUNT_DISABLED: { title: 'This account is not active', help: 'Ask your Genie administrator to turn it back on.', action: 'login' },
   LIMIT_REACHED: { title: 'Monthly limit reached', help: "Your organisation has used all its passport reads for this month. Contact Galamane to raise the limit.", action: 'support' },
-  INVITE_INVALID: { title: 'This invite code does not work', help: 'Check it for typing mistakes. It may also have expired or been used up: ask Galamane for a new one.', action: 'none' },
+  INVITE_INVALID: { title: 'This invite code does not work', help: 'Check it for typing mistakes. It may also have expired or been used up: ask Galamane or your company admin for a new one.', action: 'none' },
+  RESET_INVALID: { title: 'This reset code does not work', help: 'Check it for typing mistakes. It works once, for 24 hours: ask your company admin or Galamane for a new one.', action: 'none' },
   EMAIL_TAKEN: { title: 'This email already has an account', help: 'Go back and sign in instead.', action: 'none' },
   SIGNUP_DETAILS: { title: 'Some details are missing', help: 'Enter your name, a valid email and a password.', action: 'none' },
   PASSWORD_WEAK: { title: 'Choose a stronger password', help: 'Use at least 10 characters. It must be new and must not contain your email name.', action: 'none' },
@@ -37,7 +38,7 @@ export const ERRORS = {
   AGENCY_EXISTS: { title: 'There is already an agency with this name', help: 'Use the one in the list, or choose another name.', action: 'none' },
   AGENCY_GONE: { title: 'This agency cannot be used', help: 'It may have been turned off. Refresh the list and choose again.', action: 'none' },
   ENTRY_GONE: { title: 'This entry can no longer be changed', help: 'It may have been cancelled or removed. Refresh the page to see the latest.', action: 'none' },
-  CURRENCY_LOCKED: { title: 'The currency can no longer be changed', help: 'Amounts have already been recorded in it.', action: 'none' },
+  CURRENCY_LOCKED: { title: 'The currency can no longer be changed', help: 'Amounts, usual prices or credit limits are already recorded in it.', action: 'none' },
   // Reading service
   SERVICE_SETUP: { title: 'Passport reading is not set up correctly', help: 'This is a problem on our side, not with your images. Trying again will not help. Send the details to Galamane.', action: 'support' },
   SERVICE_BUSY: { title: 'Passport reading is busy', help: 'Wait a minute, then try again. Your images are kept.', action: 'retry' },

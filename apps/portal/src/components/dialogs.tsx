@@ -25,28 +25,49 @@ export function useSubmit(work: (form: FormData) => Promise<void>) {
 const Popup = ({ trigger, children }: { trigger: ReactNode; children: ReactNode }) =>
   <Dialog><DialogTrigger asChild>{trigger}</DialogTrigger><DialogContent>{children}</DialogContent></Dialog>;
 
+/** A code that is shown once, with a copy button. */
+export function CodeShown({ title, text, code }: { title: string; text: string; code: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <>
+      <DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{text}</DialogDescription></DialogHeader>
+      <div data-testid="code" className="rounded-xl bg-muted p-4 text-center font-mono text-2xl font-bold tracking-wide select-all">{code}</div>
+      <DialogFooter>
+        <DialogClose asChild><Button variant="outline">Done</Button></DialogClose>
+        <Button onClick={() => navigator.clipboard.writeText(code).then(() => setCopied(true), () => {})}>{copied ? 'Copied' : 'Copy code'}</Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+/** Makes a password reset code for one person. `make` calls the admin's or the company's endpoint. */
+export const ResetDialog = ({ trigger, who, make }: { trigger: ReactNode; who: string; make: () => Promise<{ code: string }> }) => <Popup trigger={trigger}><ResetForm who={who} make={make} /></Popup>;
+function ResetForm({ who, make }: { who: string; make: () => Promise<{ code: string }> }) {
+  const [code, setCode] = useState('');
+  const { error, busy, onSubmit } = useSubmit(async () => setCode((await make()).code));
+  if (code) return <CodeShown title="Password reset code" text={`For ${who}. Shown only once. It works once, for 24 hours. On the sign-in screen they choose "Forgot password?".`} code={code} />;
+  return (
+    <form className="grid gap-4" onSubmit={onSubmit}>
+      <DialogHeader><DialogTitle>Reset the password of {who}?</DialogTitle><DialogDescription>You get a code to pass on. Their current password works until they use it. An earlier reset code stops working.</DialogDescription></DialogHeader>
+      {error && <ErrorNote>{error}</ErrorNote>}
+      <DialogFooter><DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose><Button disabled={busy}>Create reset code</Button></DialogFooter>
+    </form>
+  );
+}
+
 export const InviteDialog = ({ trigger, orgId = '' }: { trigger: ReactNode; orgId?: string }) => <Popup trigger={trigger}><InviteForm orgId={orgId} /></Popup>;
 export const PasswordDialog = ({ trigger }: { trigger: ReactNode }) => <Popup trigger={trigger}><PasswordForm /></Popup>;
 
 function InviteForm({ orgId }: { orgId: string }) {
   const client = useQueryClient();
   const companies = useCompanies().data ?? [];
-  const [company, setCompany] = useState(orgId), [made, setMade] = useState<{ code: string; expiresAt: string; uses: number }>(), [copied, setCopied] = useState(false);
+  const [company, setCompany] = useState(orgId), [made, setMade] = useState<{ code: string; expiresAt: string; uses: number }>();
   const { error, busy, onSubmit } = useSubmit(async (form) => {
     const uses = Number(form.get('uses'));
     setMade({ ...(await api<{ code: string; expiresAt: string }>('/api/admin/invites', 'POST', { orgId: company || null, maxUses: uses })), uses });
     void client.invalidateQueries();
   });
-  if (made) return (
-    <>
-      <DialogHeader><DialogTitle>Invite code</DialogTitle><DialogDescription>Shown only once. Works until {date(made.expiresAt)}, for {plural(made.uses, 'person', 'people')}.</DialogDescription></DialogHeader>
-      <div data-testid="code" className="rounded-xl bg-muted p-4 text-center font-mono text-2xl font-bold tracking-wide select-all">{made.code}</div>
-      <DialogFooter>
-        <DialogClose asChild><Button variant="outline">Done</Button></DialogClose>
-        <Button onClick={() => navigator.clipboard.writeText(made.code).then(() => setCopied(true), () => {})}>{copied ? 'Copied' : 'Copy code'}</Button>
-      </DialogFooter>
-    </>
-  );
+  if (made) return <CodeShown title="Invite code" text={`Shown only once. Works until ${date(made.expiresAt)}, for ${plural(made.uses, 'person', 'people')}.`} code={made.code} />;
   return (
     <form className="grid gap-4" onSubmit={onSubmit}>
       <DialogHeader><DialogTitle>New invite code</DialogTitle><DialogDescription>For a new company, the first person fills in the company profile and becomes its admin. Everyone else joins as an operator.</DialogDescription></DialogHeader>

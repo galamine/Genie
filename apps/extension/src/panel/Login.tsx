@@ -2,7 +2,7 @@
 import { PASSWORD_MIN } from '@genie/profile';
 import { useState } from 'preact/hooks';
 import * as api from './api';
-import { toGenieError, type GenieError } from './errors';
+import { GenieError, toGenieError } from './errors';
 import { SparkGlyph, Wordmark } from './icons';
 import type { Auth, Settings } from './store';
 import { ErrorCard, VERSION } from './ui';
@@ -14,14 +14,17 @@ const Brand = () => <div class="row"><Wordmark height={48} /></div>;
 export function Login(props: Props) {
   const { settings, onLogin, onSettings } = props;
   const [signup, setSignup] = useState(false);
+  const [reset, setReset] = useState<'no' | 'open' | 'done'>('no');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [err, setErr] = useState<GenieError | null>(props.notice);
   const [busy, setBusy] = useState(false);
   if (signup) return <Signup apiUrl={settings.apiUrl} onLogin={onLogin} onBack={() => setSignup(false)} />;
 
+  if (reset === 'open') return <Reset apiUrl={settings.apiUrl} onBack={() => setReset('no')} onDone={(who) => { setEmail(who); setPassword(''); setErr(null); setReset('done'); }} />;
+
   const submit = async (e: Event) => {
-    e.preventDefault(); setBusy(true); setErr(null);
+    e.preventDefault(); setBusy(true); setErr(null); setReset('no');
     try { onLogin(await api.login(settings.apiUrl, email, password)); } catch (x) { setErr(toGenieError(x)); } finally { setBusy(false); }
   };
   return (
@@ -34,13 +37,48 @@ export function Login(props: Props) {
       <div class="field" style={{ marginTop: '14px' }}><label for="le">Email</label><input id="le" type="email" autoComplete="username" value={email} onInput={(e) => setEmail(e.currentTarget.value)} required /></div>
       <div class="field"><label for="lp">Password</label><input id="lp" type="password" autoComplete="current-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} required /></div>
       {err && <ErrorCard error={err} />}
+      {reset === 'done' && <p class="tiny" role="status">Password changed. Sign in with the new one.</p>}
       <button class="btn btn-primary btn-block" style={{ marginTop: '6px' }} disabled={busy}><span class="spark"><SparkGlyph /></span>{busy ? 'Signing in…' : 'Sign in'}</button>
       <button type="button" class="link" style={{ padding: '8px', alignSelf: 'center' }} onClick={() => { setErr(null); setSignup(true); }}>Have an invite code? Sign up</button>
+      <button type="button" class="link" style={{ alignSelf: 'center' }} onClick={() => setReset('open')}>Forgot password?</button>
       <details class="foot">
         <summary class="tiny">Server · {settings.apiUrl.replace(/^https?:\/\//, '')}</summary>
         <div class="field" style={{ marginTop: '6px' }}><input aria-label="Server URL" value={settings.apiUrl} onChange={(e) => onSettings({ ...settings, apiUrl: e.currentTarget.value.trim() })} /></div>
       </details>
       <p class="tiny" style={{ textAlign: 'center', margin: 0 }}>by Galamane · v{VERSION}</p>
+    </form>
+  );
+}
+
+/** A code from an admin sets a new password. No email is sent. */
+function Reset({ apiUrl, onBack, onDone }: { apiUrl: string; onBack: () => void; onDone: (email: string) => void }) {
+  const [f, setF] = useState({ code: '', next: '', again: '' });
+  const [err, setErr] = useState<GenieError | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: Event) => {
+    e.preventDefault(); setBusy(true); setErr(null);
+    try {
+      if (f.next !== f.again) throw new GenieError('PASSWORD_MISMATCH');
+      onDone((await api.resetPassword(apiUrl, f.code, f.next)).email);
+    } catch (x) { setErr(toGenieError(x)); setBusy(false); }
+  };
+  const field = (k: keyof typeof f, label: string, more: Record<string, unknown>) => (
+    <div class="field"><label for={`rs-${k}`}>{label}</label><input id={`rs-${k}`} value={f[k]} required onInput={(e) => setF({ ...f, [k]: e.currentTarget.value })} {...more} /></div>
+  );
+  const secret = { type: 'password', autoComplete: 'new-password', minLength: PASSWORD_MIN, maxLength: 72 };
+  return (
+    <form class="login" onSubmit={submit}>
+      <Brand />
+      <div>
+        <h1>New password</h1>
+        <p class="muted" style={{ margin: 0 }}>Ask your company admin or Galamane for a reset code.</p>
+      </div>
+      {field('code', 'Reset code', { class: 'code', maxLength: 20, placeholder: 'XXXX-XXXX-XXXX', autoComplete: 'off', spellcheck: false })}
+      {field('next', `New password (at least ${PASSWORD_MIN} characters)`, secret)}
+      {field('again', 'New password again', secret)}
+      {err && <ErrorCard error={err} />}
+      <button class="btn btn-primary btn-block" style={{ marginTop: '6px' }} disabled={busy}>{busy ? 'Saving…' : 'Save password'}</button>
+      <button type="button" class="link" style={{ padding: '8px', alignSelf: 'center' }} onClick={onBack}>Back to sign in</button>
     </form>
   );
 }

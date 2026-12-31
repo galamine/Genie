@@ -17,17 +17,17 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { isCompanyAdmin } from '@/lib/api';
 import { dateTime } from '@/lib/format';
 
-const NAMES: Record<string, string> = { agency: 'Agency', amount: 'Amount', date: 'Date', name: 'Name', passportNumber: 'Passport number', nationality: 'Nationality', mode: 'Mode', note: 'Note', active: 'Takes new entries' };
+const NAMES: Record<string, string> = { agency: 'Agency', amount: 'Amount', date: 'Date', name: 'Name', passportNumber: 'Passport number', nationality: 'Nationality', mode: 'Mode', note: 'Note', active: 'Takes new entries', usualPrice: 'Usual price', creditLimit: 'Credit limit' };
 const KINDS: Record<string, string> = { charge: 'Visa charge', payment: 'Payment', opening: 'Opening balance' };
 
 function CorrectionRow({ c, currency }: { c: Correction; currency: Currency }) {
-  const show = (key: string, v: unknown) => (v === null || v === undefined || v === '' ? 'empty' : key === 'amount' ? money(Number(v), currency) : key === 'date' ? dayText(String(v)) : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v));
+  const show = (key: string, v: unknown) => (v === null || v === undefined || v === '' ? 'empty' : ['amount', 'usualPrice', 'creditLimit'].includes(key) ? money(Number(v), currency) : key === 'date' ? dayText(String(v)) : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v));
   const was = c.before as Record<string, unknown>, now = c.after as Record<string, unknown>;
   const what = c.action === 'agency' ? 'Agency' : `${KINDS[c.before.kind!]}${c.before.name ? `: ${c.before.name}` : ''}, ${money(c.before.amount!, currency)}, ${dayText(c.before.date!)}`;
   return (
     <li className="py-3">
       <div className="font-semibold">{what} {c.action === 'cancel' ? 'cancelled' : 'corrected'}</div>
-      {c.action === 'cancel' ? <div>Reason: {c.after.reason}</div> : Object.keys(NAMES).filter((k) => was[k] !== now[k]).map((k) => <div key={k}>{NAMES[k]}: <s className="text-muted-foreground">{show(k, was[k])}</s> → {show(k, now[k])}</div>)}
+      {c.action === 'cancel' ? <div>Reason: {c.after.reason}</div> : Object.keys(NAMES).filter((k) => (was[k] ?? null) !== (now[k] ?? null)).map((k) => <div key={k}>{NAMES[k]}: <s className="text-muted-foreground">{show(k, was[k])}</s> → {show(k, now[k])}</div>)}
       <div className="text-xs text-muted-foreground">{c.by} · {dateTime(c.createdAt)}</div>
     </li>
   );
@@ -86,6 +86,7 @@ export function StatementPage() {
       <div className="mb-4">
         <div className="text-xs text-muted-foreground">{totals.balance < 0 ? 'Paid in advance' : 'They owe'}{to && ` on ${dayText(to)}`}</div>
         <div data-testid="balance" className="text-3xl font-semibold tracking-tight">{money(Math.abs(totals.balance), currency)}</div>
+        {s.agency.creditLimit !== null && !to && <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">Credit limit {money(s.agency.creditLimit, currency)}{totals.balance > s.agency.creditLimit && <Chip tone="bad">Over limit</Chip>}</div>}
       </div>
       <div className="mb-3 flex flex-wrap items-end gap-2">
         {day('From', from, setFrom, { max: to || localDay() })}{day('To', to, setTo, { min: from || undefined })}

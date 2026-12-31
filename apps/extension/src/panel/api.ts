@@ -25,13 +25,15 @@ const sendJson = (method: string, body: unknown, token?: string) => ({ method, h
 export const checkInvite = (apiUrl: string, code: string) => call<{ company: string | null }>(apiUrl, '/api/auth/signup', sendJson('POST', { code }));
 export const signup = (apiUrl: string, body: { code: string; name: string; email: string; password: string; company?: { name: string } }) => call<Auth>(apiUrl, '/api/auth/signup', sendJson('POST', body));
 export const changePassword = (apiUrl: string, token: string, current: string, next: string) => call<{ token: string }>(apiUrl, '/api/auth/password', sendJson('POST', { current, next }, token));
+/** Sets a new password with a code from an admin. Returns whose it was. */
+export const resetPassword = (apiUrl: string, code: string, next: string) => call<{ email: string }>(apiUrl, '/api/auth/password', sendJson('POST', { code, next }));
 export const company = (apiUrl: string, token: string) => call<CompanyInfo>(apiUrl, '/api/company', { token }).then((info) => ({ limitReached: false, ...info }));
 /** The company's sponsor letter, or null if it has none. */
 export const letter = (apiUrl: string, token: string) => call<{ letter?: LetterTemplate | null }>(apiUrl, '/api/company?letter=1', { token }).then((r) => r.letter ?? null);
 export const saveCompany = (apiUrl: string, token: string, body: Company) => call<CompanyInfo>(apiUrl, '/api/company', sendJson('PUT', body, token));
 
 // Agency accounts (only when the company has them turned on)
-export interface Agency { id: string; name: string; active: boolean }
+export interface Agency { id: string; name: string; active: boolean; balance: number; usualPrice: number | null; creditLimit: number | null }
 /** An earlier charge for the same passport number. */
 export interface Repeat { date: string; agency: string }
 interface Passenger { name: string; passportNumber: string; nationality: string }

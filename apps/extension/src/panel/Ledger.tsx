@@ -1,5 +1,5 @@
 /** Agency accounts: adds this applicant's visa charge. Everything else is done in the portal. */
-import { CURRENCIES, localDay, money, parseAmount, type Currency } from '@genie/profile';
+import { amountText, CURRENCIES, localDay, money, overLimit, parseAmount, type Currency } from '@genie/profile';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import * as api from './api';
 import { GenieError, toGenieError } from './errors';
@@ -18,11 +18,14 @@ interface Props { a: Applicant; flagged: boolean; apiUrl: string; token: string;
 
 export function LedgerCard({ a, flagged, apiUrl, token, onCharged, onError }: Props) {
   const [list, setList] = useState<{ currency: Currency; agencies: api.Agency[] } | null>(null);
-  const [agencyId, setAgencyId] = useState(''), [amount, setAmount] = useState('');
+  const [agencyId, setAgencyId] = useState(''), [typed, setTyped] = useState<string | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState<GenieError | null>(null);
   const [repeat, setRepeat] = useState<api.Repeat | null>(null);
   const sent = useRef({ key: '', id: '' }); // the same details sent again keep their id, so a lost reply never adds a second charge
   const billed = isBilled(a), who = passengerOf(a);
+  // The agency's usual price is filled in until someone types an amount.
+  const agency = list?.agencies.find((x) => x.id === agencyId), amount = typed ?? (list && agency?.usualPrice ? amountText(agency.usualPrice, list.currency) : '');
+  const size = (list && parseAmount(amount, list.currency)) || 0, over = !!agency && size > 0 && overLimit(agency.balance, size, agency.creditLimit);
 
   // A session that ended is handled by the panel; everything else is shown here.
   const fail = (e: unknown) => { const err = toGenieError(e); if (err.status === 401) onError(err); else setError(err); };
@@ -30,8 +33,8 @@ export function LedgerCard({ a, flagged, apiUrl, token, onCharged, onError }: Pr
   useEffect(() => { if (!billed) load(); }, [token, billed]);
 
   const add = async (repeatOk: boolean) => {
-    const agency = list?.agencies.find((x) => x.id === agencyId), value = list && parseAmount(amount, list.currency);
-    if (!who || !agency || !value || value < 0) return setError(new GenieError('LEDGER_DETAILS'));
+    const value = size;
+    if (!who || !agency || value <= 0) return setError(new GenieError('LEDGER_DETAILS'));
     const charge = { passengerId: a.result?.passenger?.id ?? null, agencyId, amount: value, date: localDay(), ...who }, key = JSON.stringify(charge);
     if (sent.current.key !== key) sent.current = { key, id: crypto.randomUUID() };
     setBusy(true); setError(null); setRepeat(null);
@@ -61,8 +64,9 @@ export function LedgerCard({ a, flagged, apiUrl, token, onCharged, onError }: Pr
             </select>
           </div>
           <div class="field"><label for="lg-amount">Amount{list && ` (${list.currency})`}</label>
-            <input id="lg-amount" required inputMode="decimal" autoComplete="off" value={amount} placeholder={(0).toFixed(list ? CURRENCIES[list.currency] : 0)} onInput={(e) => { setAmount(e.currentTarget.value); setRepeat(null); }} />
+            <input id="lg-amount" required inputMode="decimal" autoComplete="off" value={amount} placeholder={(0).toFixed(list ? CURRENCIES[list.currency] : 0)} onInput={(e) => { setTyped(e.currentTarget.value); setRepeat(null); }} />
           </div>
+          {over && <Banner kind="warn">{agency!.name} will owe {money(agency!.balance + size, list!.currency)}. Its credit limit is {money(agency!.creditLimit!, list!.currency)}. You can still add the charge.</Banner>}
           {flagged || !who ? <p class="tiny">Fix the fields that need you on Check first.</p> : repeat ? (
             <>
               <Banner kind="warn">This passport number was charged to {repeat.agency} on {repeat.date.split('-').reverse().join('-')}. Is this a second visa?</Banner>

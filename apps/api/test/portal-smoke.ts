@@ -78,11 +78,14 @@ const a = await post({ code, name: 'Asha', email: 'asha@example.com', password: 
 const b = await post({ code, name: 'Omar', email: 'omar@example.com', password: PASSWORD });
 seen.roles = [a.body.user.role, b.body.user.role];
 
-// Someone who is not Galamane staff cannot use the portal.
+// A company admin without accounts gets the Staff page only; an operator is refused.
 const other = await browser.newPage();
 await other.goto(url);
+await signIn(other, 'omar@example.com', PASSWORD);
+seen.operatorRefused = await other.getByRole('alert').innerText();
 await signIn(other, 'asha@example.com', PASSWORD);
-seen.companyAdminRefused = await other.getByRole('alert').innerText();
+await other.getByRole('heading', { name: 'Staff' }).waitFor();
+seen.companyAdminPages = await other.getByRole('navigation').first().getByRole('link').allInnerTexts();
 await other.close();
 
 // Companies: sort, search, filter
@@ -177,6 +180,13 @@ for (const path of ['companies', 'people', 'invites', 'activity', 'audit']) {
   if (await page.locator('[data-slot=table-container]').evaluate((t) => t.scrollWidth > t.clientWidth)) cut.push(path);
 }
 seen.cutTables = cut;
+
+// A reset code from Galamane
+await page.goto(`${url}/#/people`);
+await button('Reset the password of gulf@example.com').click();
+await button('Create reset code').click();
+seen.resetCode = /^\w{4}-\w{4}-\w{4}$/.test(await page.getByTestId('code').innerText());
+await dialog.getByRole('button', { name: 'Done' }).click();
 
 // Phone
 await page.setViewportSize({ width: 390, height: 844 });

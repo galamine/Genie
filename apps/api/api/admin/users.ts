@@ -2,6 +2,7 @@ import { asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { changeUser } from '../../lib/audit.js';
 import { db, schema } from '../../lib/db.js';
+import { newReset } from '../../lib/resets.js';
 import { handle, HttpError, json, preflight, readBody, requireAdmin } from '../../lib/http.js';
 
 export const OPTIONS = preflight;
@@ -18,6 +19,13 @@ export const GET = handle(async (req) => {
     lastRead: sql<string | null>`(select max(e.created_at) from extractions e where e.user_id = "users"."id")` })
     .from(u).orderBy(asc(u.email));
   return json(req, { users });
+});
+
+/** Makes a password reset code. It is returned here and never again. */
+export const POST = handle(async (req) => {
+  const admin = await requireAdmin(req);
+  const { id } = await readBody(req, z.object({ id: z.uuid() }).strict());
+  return json(req, await newReset(admin.id, id), 201);
 });
 
 export const PATCH = handle(async (req) => {

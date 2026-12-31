@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, gte, isNull, lt, lte, ne, type SQL, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { and, asc, desc, eq, gte, isNotNull, isNull, lt, lte, ne, or, type SQL, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, schema } from './db.js';
 import { HttpError, readBody, readQuery, requireUser } from './http.js';
@@ -10,7 +11,7 @@ import { CURRENCY_CODES, MAX_AMOUNT, PAYMENT_MODES, type Profile } from './profi
  * history row (Neon over HTTP has no interactive transactions).
  */
 const { agencies, ledgerChanges, ledgerEntries: entries, ledgerSettings, orgs, passengers, users } = schema;
-const KEEP_DAYS = 90, REPEAT_DAYS = 30, PAGE = 50;
+const KEEP_DAYS = 90, REPEAT_DAYS = 30, PAGE = 50, MAX_IMPORT = 500;
 
 /** The company's own people only. Galamane staff are refused, even when they belong to a company. */
 async function requireLedger(req: Request) {
@@ -66,6 +67,8 @@ const Query = z.discriminatedUnion('ledger', [
   z.object({ ledger: z.literal('statement'), agency: z.uuid(), from: day.optional(), to: day.optional() }).strict(),
   z.object({ ledger: z.literal('changes'), agency: z.uuid() }).strict(),
   z.object({ ledger: z.literal('settings') }).strict(),
+  z.object({ ledger: z.literal('ages'), on: day }).strict(),
+  z.object({ ledger: z.literal('month'), month: z.string().regex(/^20\d\d-(0[1-9]|1[0-2])$/) }).strict(),
 ]);
 type Q<L> = Extract<z.output<typeof Query>, { ledger: L }>;
 
@@ -78,6 +81,8 @@ export async function readLedger(req: Request): Promise<unknown> {
     case 'statement': return statement(orgId, q);
     case 'changes': return listChanges(orgId, q.agency);
     case 'settings': return settings(orgId);
+    case 'ages': return ages(orgId, q.on);
+    case 'month': return monthly(orgId, q.month);
   }
 }
 
@@ -86,6 +91,8 @@ const unbilled = and(isNull(entries.id), isNull(passengers.noChargeAt));
 /** Sums and counts arrive as text from one driver and as numbers from another. */
 const total = (of: SQL) => sql`coalesce(${of}, 0)`.mapWith(Number);
 const sumOf = (kind: schema.EntryKind) => total(sql`sum(${entries.amount}) filter (where ${entries.kind} = ${kind})`);
+
+const agencyFields = { id: agencies.id, name: agencies.name, active: agencies.active, usualPrice: agencies.usualPrice, creditLimit: agencies.creditLimit };
 
 async function settings(orgId: string) {
   const [row] = await db().select({
@@ -103,7 +110,7 @@ async function currencyOf(orgId: string) {
 async function listAgencies(orgId: string) {
   const [rows, currency, [waiting]] = await Promise.all([
     db().select({
-      id: agencies.id, name: agencies.name, active: agencies.active,
+      ...agencyFields,
       visas: total(sql`count(${entries.id}) filter (where ${entries.kind} = 'charge')`),
       opening: sumOf('opening'), charged: sumOf('charge'), paid: sumOf('payment'),
     }).from(agencies).leftJoin(entries, and(eq(entries.agencyId, agencies.id), isNull(entries.cancelledAt)))
@@ -143,7 +150,7 @@ async function listPassengers(orgId: string, q: Q<'passengers'>) {
 async function statement(orgId: string, q: Q<'statement'>) {
   const mine = and(eq(entries.orgId, orgId), eq(entries.agencyId, q.agency));
   const [[agency], found, [before], [opening], header] = await Promise.all([
-    db().select({ id: agencies.id, name: agencies.name, active: agencies.active }).from(agencies).where(and(eq(agencies.id, q.agency), eq(agencies.orgId, orgId))),
+    db().select(agencyFields).from(agencies).where(and(eq(agencies.id, q.agency), eq(agencies.orgId, orgId))),
     db().select({
       id: entries.id, kind: entries.kind, amount: entries.amount, date: entries.date, name: entries.passengerName, passportNumber: entries.passportNumber, nationality: entries.nationality,
       mode: entries.mode, note: entries.note, addedBy: sql<string>`coalesce(${users.name}, ${users.email})`, cancelReason: entries.cancelReason,
@@ -173,6 +180,45 @@ async function listChanges(orgId: string, agency: string) {
   return { rows, currency: await currencyOf(orgId) };
 }
 
+/** Raw rows: sums arrive as text or numbers, depending on the driver. */
+const numbers = <K extends string>(row: Record<string, unknown>, keys: readonly K[]) => Object.fromEntries(keys.map((k) => [k, Number(row[k] ?? 0)])) as Record<K, number>;
+
+/** What each agency owes on a day, by age. Payments and advances clear the oldest charges first. */
+async function ages(orgId: string, on: string) {
+  const [{ rows }, currency] = await Promise.all([db().execute(sql`
+    with e as (select * from ledger_entries where org_id = ${orgId}::uuid and cancelled_at is null and date <= ${on}::date),
+    money as (
+      select agency_id, sum(case when kind = 'payment' then -amount else amount end) as balance,
+        sum(case when kind = 'payment' then amount else greatest(0, -amount) end) as credit
+      from e group by agency_id
+    ),
+    debts as (
+      select agency_id, ${on}::date - date as age, amount,
+        sum(amount) over (partition by agency_id order by date, kind <> 'opening', created_at, id rows unbounded preceding) as up_to
+      from e where kind <> 'payment' and amount > 0
+    ),
+    unpaid as (select d.agency_id, d.age, greatest(0, least(d.amount, d.up_to - m.credit)) as due from debts d join money m on m.agency_id = d.agency_id)
+    select a.id, a.name, m.balance,
+      sum(u.due) filter (where u.age <= 30) as d30, sum(u.due) filter (where u.age between 31 and 60) as d60,
+      sum(u.due) filter (where u.age between 61 and 90) as d90, sum(u.due) filter (where u.age > 90) as older
+    from money m join agencies a on a.id = m.agency_id left join unpaid u on u.agency_id = m.agency_id
+    where m.balance <> 0 group by a.id, a.name, m.balance order by lower(a.name)`), currencyOf(orgId)]);
+  return { currency, on, rows: rows.map((r) => ({ id: r.id, name: r.name, ...numbers(r, ['balance', 'd30', 'd60', 'd90', 'older']) })) };
+}
+
+/** Visas, charges and payments dated in one month, per agency and per person who added them. */
+async function monthly(orgId: string, month: string) {
+  const sums = sql`count(*) filter (where e.kind = 'charge') as visas, sum(e.amount) filter (where e.kind = 'charge') as charged, sum(e.amount) filter (where e.kind = 'payment') as paid`;
+  const mine = sql`e.org_id = ${orgId}::uuid and e.cancelled_at is null and e.kind <> 'opening' and e.date >= ${`${month}-01`}::date and e.date < ${`${month}-01`}::date + interval '1 month'`;
+  const [byAgency, byPerson, currency] = await Promise.all([
+    db().execute(sql`select a.id, a.name, ${sums} from ledger_entries e join agencies a on a.id = e.agency_id where ${mine} group by a.id, a.name order by lower(a.name)`),
+    db().execute(sql`select u.id, coalesce(u.name, u.email) as name, ${sums} from ledger_entries e join users u on u.id = e.created_by where ${mine} group by u.id order by lower(coalesce(u.name, u.email))`),
+    currencyOf(orgId),
+  ]);
+  const clean = (r: { rows: Record<string, unknown>[] }) => r.rows.map((x) => ({ id: x.id, name: x.name, ...numbers(x, ['visas', 'charged', 'paid']) }));
+  return { currency, month, agencies: clean(byAgency), people: clean(byPerson) };
+}
+
 // ---- Changing ----
 
 const text = (max: number) => z.string().trim().min(1).max(max);
@@ -183,6 +229,7 @@ const entryDate = day.refine((d) => d >= '2000-01-01' && d <= new Date(Date.now(
 const person = { name: text(200), passportNumber: z.string().transform(cleanNumber).pipe(text(20)), nationality: z.string().regex(/^[A-Z]{3}$/) };
 const charge = { agencyId: z.uuid(), amount, date: entryDate, ...person };
 const payment = { agencyId: z.uuid(), amount, date: entryDate, mode: z.enum(PAYMENT_MODES), note: optional(300) };
+const terms = { usualPrice: amount.nullable(), creditLimit: amount.nullable() };
 const opening = { amount: z.number().int().min(-MAX_AMOUNT).max(MAX_AMOUNT), date: entryDate };
 
 /** `id` is made by the caller, so sending the same new entry twice saves it once. */
@@ -191,8 +238,9 @@ const Change = z.discriminatedUnion('do', [
   z.object({ do: z.literal('addPayment'), id: z.uuid(), ...payment }).strict(),
   z.object({ do: z.literal('updatePassenger'), id: z.uuid(), ...person }).strict(),
   z.object({ do: z.literal('noCharge'), id: z.uuid(), on: z.boolean() }).strict(),
-  z.object({ do: z.literal('addAgency'), name: text(120), opening: z.object(opening).strict() }).strict(),
-  z.object({ do: z.literal('changeAgency'), id: z.uuid(), name: text(120), active: z.boolean() }).strict(),
+  z.object({ do: z.literal('addAgency'), name: text(120), ...terms, opening: z.object(opening).strict() }).strict(),
+  z.object({ do: z.literal('importAgencies'), agencies: z.array(z.object({ name: text(120), ...opening }).strict()).min(1).max(MAX_IMPORT) }).strict(),
+  z.object({ do: z.literal('changeAgency'), id: z.uuid(), name: text(120), active: z.boolean(), ...terms }).strict(),
   z.object({ do: z.literal('correct'), id: z.uuid(), set: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('charge'), ...charge }).strict(), z.object({ kind: z.literal('payment'), ...payment }).strict(), z.object({ kind: z.literal('opening'), ...opening }).strict(),
   ]) }).strict(),
@@ -200,7 +248,7 @@ const Change = z.discriminatedUnion('do', [
   z.object({ do: z.literal('settings'), currency: z.enum(CURRENCY_CODES), address: optional(500), bankDetails: optional(500), logo: z.string().max(400_000).regex(/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/).nullable() }).strict(),
 ]);
 type C<D> = Extract<z.output<typeof Change>, { do: D }>;
-const ADMIN_ONLY = new Set<z.output<typeof Change>['do']>(['addAgency', 'changeAgency', 'correct', 'cancel', 'settings']);
+const ADMIN_ONLY = new Set<z.output<typeof Change>['do']>(['addAgency', 'importAgencies', 'changeAgency', 'correct', 'cancel', 'settings']);
 
 export async function changeLedger(req: Request): Promise<unknown> {
   const who = await requireLedger(req);
@@ -213,6 +261,7 @@ export async function changeLedger(req: Request): Promise<unknown> {
       case 'updatePassenger': await updatePassenger(who, c); break;
       case 'noCharge': await setNoCharge(who, c); break;
       case 'addAgency': await addAgency(who, c); break;
+      case 'importAgencies': await importAgencies(who, c); break;
       case 'changeAgency': await changeAgency(who, c); break;
       case 'correct': await correct(who, c); break;
       case 'cancel': await cancel(who, c); break;
@@ -289,23 +338,38 @@ async function setNoCharge({ orgId, userId }: Who, { id, on }: C<'noCharge'>) {
 /** Every agency has one opening entry, even at zero, so it can be corrected like any other. */
 async function addAgency({ orgId, userId }: Who, c: C<'addAgency'>) {
   await db().execute(sql`
-    with added as (insert into agencies (org_id, name) values (${orgId}::uuid, ${c.name}) returning id)
+    with added as (insert into agencies (org_id, name, usual_price, credit_limit) values (${orgId}::uuid, ${c.name}, ${c.usualPrice}::bigint, ${c.creditLimit}::bigint) returning id)
     insert into ledger_entries (org_id, agency_id, kind, amount, date, created_by)
     select ${orgId}::uuid, id, 'opening', ${c.opening.amount}::bigint, ${c.opening.date}::date, ${userId}::uuid from added`);
+}
+
+/** Many agencies with their opening balances. One statement: all of them are added, or none. */
+async function importAgencies({ orgId, userId }: Who, c: C<'importAgencies'>) {
+  const given = JSON.stringify(c.agencies.map((a) => ({ id: randomUUID(), ...a })));
+  await db().execute(sql`
+    with given as (select * from jsonb_to_recordset(${given}::jsonb) as g(id uuid, name text, amount bigint, date date)),
+    added as (insert into agencies (id, org_id, name) select id, ${orgId}::uuid, name from given returning id)
+    insert into ledger_entries (org_id, agency_id, kind, amount, date, created_by)
+    select ${orgId}::uuid, g.id, 'opening', g.amount, g.date, ${userId}::uuid from given g join added on added.id = g.id`);
 }
 
 async function changeAgency({ orgId, userId }: Who, c: C<'changeAgency'>) {
   const { rows } = await db().execute(sql`
     with old as (select * from agencies where id = ${c.id}::uuid and org_id = ${orgId}::uuid for update),
-    changed as (update agencies a set name = ${c.name}, active = ${c.active} from old where a.id = old.id returning a.*),
+    changed as (update agencies a set name = ${c.name}, active = ${c.active}, usual_price = ${c.usualPrice}::bigint, credit_limit = ${c.creditLimit}::bigint from old where a.id = old.id returning a.*),
     logged as (
       insert into ledger_changes (org_id, agency_id, action, before, after, actor_id)
-      select old.org_id, old.id, 'agency', jsonb_build_object('agency', old.name, 'active', old.active), jsonb_build_object('agency', c.name, 'active', c.active), ${userId}::uuid
-      from old join changed c on c.id = old.id where (old.name, old.active) is distinct from (c.name, c.active)
+      select old.org_id, old.id, 'agency', ${agencySnapshot('old')}, ${agencySnapshot('c')}, ${userId}::uuid
+      from old join changed c on c.id = old.id where ${agencySnapshot('old')} is distinct from ${agencySnapshot('c')}
     )
     select id from old`);
   if (!rows.length) throw new HttpError(404, 'AGENCY_GONE');
 }
+
+const agencySnapshot = (row: 'old' | 'c') => {
+  const r = sql.identifier(row);
+  return sql`jsonb_build_object('agency', ${r}.name, 'active', ${r}.active, 'usualPrice', ${r}.usual_price, 'creditLimit', ${r}.credit_limit)`;
+};
 
 /** An entry as it is kept in the history. */
 const snapshot = (row: 'old' | 'changed') => {
@@ -350,7 +414,8 @@ async function cancel({ orgId, userId }: Who, { id, reason }: C<'cancel'>) {
 async function saveSettings({ orgId }: Who, { do: _, ...set }: C<'settings'>) {
   if (set.currency !== (await currencyOf(orgId))) {
     const [used] = await db().select({ id: entries.id }).from(entries).where(and(eq(entries.orgId, orgId), ne(entries.amount, 0))).limit(1);
-    if (used) throw new HttpError(409, 'CURRENCY_LOCKED'); // 8500 paise would become 8500 baisa
+    const [priced] = used ? [used] : await db().select({ id: agencies.id }).from(agencies).where(and(eq(agencies.orgId, orgId), or(isNotNull(agencies.usualPrice), isNotNull(agencies.creditLimit)))).limit(1);
+    if (priced) throw new HttpError(409, 'CURRENCY_LOCKED'); // 8500 paise would become 8500 baisa
   }
   await db().insert(ledgerSettings).values({ orgId, ...set }).onConflictDoUpdate({ target: ledgerSettings.orgId, set });
 }
