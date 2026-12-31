@@ -30,6 +30,14 @@ export const ERRORS = {
   PASSWORD_MISMATCH: { title: 'The new passwords do not match', help: 'Type the same new password twice.', action: 'none' },
   COMPANY_DETAILS: { title: 'The company profile is not complete', help: 'Fill in the company name, country, contact person, phone and email.', action: 'none' },
   NOT_ALLOWED: { title: 'You do not have access to this', help: 'Ask your company admin or Galamane.', action: 'none' },
+  // Agency accounts
+  LEDGER_OFF: { title: 'Agency accounts are not turned on', help: 'Ask Galamane to turn them on for your company.', action: 'none' },
+  LEDGER_DETAILS: { title: 'Some details are missing or not right', help: 'Check the agency, amount and date, and the passenger for a visa charge. A date cannot be in the future.', action: 'none' },
+  ALREADY_BILLED: { title: 'This passenger is already billed', help: 'A passenger can have only one active charge. Your admin can correct or cancel it in the portal.', action: 'none' },
+  AGENCY_EXISTS: { title: 'There is already an agency with this name', help: 'Use the one in the list, or choose another name.', action: 'none' },
+  AGENCY_GONE: { title: 'This agency cannot be used', help: 'It may have been turned off. Refresh the list and choose again.', action: 'none' },
+  ENTRY_GONE: { title: 'This entry can no longer be changed', help: 'It may have been cancelled or removed. Refresh the page to see the latest.', action: 'none' },
+  CURRENCY_LOCKED: { title: 'The currency can no longer be changed', help: 'Amounts have already been recorded in it.', action: 'none' },
   // Reading service
   SERVICE_SETUP: { title: 'Passport reading is not set up correctly', help: 'This is a problem on our side, not with your images. Trying again will not help. Send the details to Galamane.', action: 'support' },
   SERVICE_BUSY: { title: 'Passport reading is busy', help: 'Wait a minute, then try again. Your images are kept.', action: 'retry' },

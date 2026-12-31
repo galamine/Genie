@@ -9,6 +9,9 @@ export function dmyToIso(dmy: string): string | null {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso ? iso : null;
 }
 
+/** The calendar day where the person is, as YYYY-MM-DD. Not UTC: early in the morning that is still yesterday. */
+export const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 /** Whole months between two ISO dates (b - a). */
 export function monthsBetween(aIso: string, bIso: string): number {
   const a = new Date(aIso + 'T00:00:00Z'), b = new Date(bIso + 'T00:00:00Z');

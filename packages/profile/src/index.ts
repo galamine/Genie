@@ -44,6 +44,8 @@ export const ExtractResponseSchema = z.object({
   pages: z.object({ front: z.string(), last: z.string() }),
   warnings: z.array(z.string()),
   mrz: z.object({ present: z.boolean(), checkDigitsValid: z.boolean() }),
+  /** The entry in the company's passport log. Null when accounts are off, or the entry could not be saved. */
+  passenger: z.object({ id: z.string(), billed: z.boolean() }).nullable().optional(),
 });
 export type ExtractResponse = z.infer<typeof ExtractResponseSchema>;
 
@@ -56,7 +58,9 @@ export const FIELD_LABELS: Record<ProfileKey, string> = {
   maritalStatus: 'Marital status',
 };
 
-export { dateProblem, isoToDmy, dmyToIso, monthsBetween } from './dates.js';
+export { dateProblem, isoToDmy, dmyToIso, localDay, monthsBetween } from './dates.js';
 export { companyComplete, CompanySchema, NewCompanySchema, goodPassword, PASSWORD_MIN, SignupSchema, TripDefaultsSchema, type Company, type NewCompany, type CompanyDraft, type TripDefaults } from './company.js';
 export { LetterLayoutSchema, type LetterLayout, type LetterTemplate } from './letter.js';
 export { ERRORS, isErrorCode, type ErrorAction, type ErrorCode } from './errors.js';
+export { amountNumber, amountText, CURRENCIES, CURRENCY_CODES, MAX_AMOUNT, money, parseAmount, PAYMENT_MODES, type Currency, type PaymentMode } from './money.js';
+export { allCountries, countryLabel } from './countries.js';

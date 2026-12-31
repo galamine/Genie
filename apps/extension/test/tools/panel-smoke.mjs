@@ -20,7 +20,7 @@ const frontOnly = () => {
   return { profile: { ...profile, surname: 'NAIR', motherName: null, fatherName: null, maritalStatus: null }, status: { ...status, surname: v('Matches MRZ'), motherName: need('Not found: type it in'), maritalStatus: need('No last page: choose it') },
     pages: { front: 'data_page', last: 'none' }, warnings: ["No last page (parents / address): type the mother's name and choose the marital status."], mrz: { present: true, checkDigitsValid: true } };
 };
-const signups = [];
+const signups = [], ledger = [];
 let orgInfo = { company: { name: 'New Travel', country: null, contactName: null, phone: null, email: null, licenceNo: null, defaults: null }, complete: false, canEdit: true };
 let holdExtract = null; // a promise keeps the next successful extract waiting, so the scan can be checked
 let failWith = null; // { status, body } or { status, html } makes the next extract fail
@@ -45,6 +45,11 @@ await ctx.route('**/api/**', async (route) => {
     if (letter === 'fail') return route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ letter }) });
   }
+  if (u.pathname.endsWith('/company') && u.searchParams.has('ledger')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ currency: 'INR', agencies: [{ id: 'a1', name: 'Blue Lagoon Travels', active: true }, { id: 'a2', name: 'Closed Agency', active: false }] }) });
+  if (u.pathname.endsWith('/company') && route.request().method() === 'POST') {
+    const b = sent(); ledger.push(b);
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b.do === 'addCharge' && !b.repeatOk ? { saved: false, repeat: { date: '2026-12-18', agency: 'Crescent Holidays' } } : { saved: true }) });
+  }
   if (u.pathname.endsWith('/company')) {
     if (route.request().method() === 'PUT') orgInfo = { company: sent(), complete: true, canEdit: true };
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(orgInfo) });
@@ -52,7 +57,7 @@ await ctx.route('**/api/**', async (route) => {
   const body = u.pathname.endsWith('/login') ? { token: 'test-token', user: { email: 'operator@example.com', role: 'operator', org: 'Test Org' } }
     : u.pathname.endsWith('/health') ? { ok: true, minExtensionVersion: '0.0.0', latestExtensionVersion: '0.1.0' }
     : u.pathname.endsWith('/extract') && !route.request().postDataBuffer()?.includes('name="last"') ? frontOnly()
-    : u.pathname.endsWith('/extract') ? (extractCalls++, { profile, status, pages: { front: 'data_page', last: 'last_page' }, warnings: [], mrz: { present: true, checkDigitsValid: true } })
+    : u.pathname.endsWith('/extract') ? (extractCalls++, { profile, status, pages: { front: 'data_page', last: 'last_page' }, warnings: [], mrz: { present: true, checkDigitsValid: true }, passenger: { id: 'p1', billed: false } })
     : {};
   await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 });
@@ -118,7 +123,7 @@ await page.click('button[aria-label="Log out"]'); await page.click('dialog.modal
 await page.waitForSelector('text=Welcome back');
 signup.companyForgotten = !(await page.evaluate(() => chrome.storage.local.get('company'))).company;
 // An operator is never asked, even when the company is not complete.
-const finished = orgInfo; orgInfo = { ...finished, complete: false, canEdit: false };
+const finished = { ...orgInfo, ledger: true }; orgInfo = { ...finished, complete: false, canEdit: false };
 await page.fill('input[type=email]', 'operator@example.com');
 await page.fill('input[type=password]', 'x');
 await page.click('button:has-text("Sign in")');
@@ -339,6 +344,26 @@ await page.click('.step:has-text("Check")');
 await page.fill('#phone', '9000000001'); await page.locator('#phone').blur();
 await page.click('.step:has-text("Fill")');
 seen.editNoticed = await chips();
+// Agency account: the fill sent the operator's corrections to the passport log, then the charge is added and a repeat is asked about.
+seen.logUpdated = ledger.filter((b) => b.do === 'updatePassenger').at(-1);
+await page.waitForSelector('#lg-agency option[value="a1"]', { state: 'attached' });
+seen.agencyChoices = await page.locator('#lg-agency option').allInnerTexts();
+await page.click('button:has-text("New applicant")');
+seen.unbilledWarning = await page.locator('dialog.modal p').innerText();
+await page.click('dialog.modal button:has-text("Cancel")');
+await page.selectOption('#lg-agency', 'a1'); await page.fill('#lg-amount', '8,500.123');
+await page.click('button:has-text("Add visa charge")'); await page.waitForSelector('text=Some details are missing or not right');
+await page.fill('#lg-amount', '8,500');
+await page.locator('.ledger').scrollIntoViewIfNeeded();
+await page.screenshot({ path: `${shots}/panel-ledger.png` });
+await page.click('button:has-text("Add visa charge")'); await page.waitForSelector('text=Is this a second visa?');
+await page.screenshot({ path: `${shots}/panel-ledger-repeat.png` });
+await page.click('button:has-text("Yes, charge again")'); await page.waitForSelector('.ledger .chip-ok');
+seen.charges = ledger.filter((b) => b.do === 'addCharge');
+seen.chargesShareId = new Set(seen.charges.map((c) => c.id)).size === 1;
+await Promise.all([page.waitForNavigation(), page.click('button[aria-label="Refresh"]')]);
+await page.waitForSelector('.ledger');
+seen.billedAfterRefresh = (await page.locator('.ledger').innerText()).replace(/\n+/g, ' | ');
 await page.click('.step:has-text("Passport")');
 seen.passportStep = await page.locator('.drop.has img').count();
 await page.click('button:has-text("New applicant")');

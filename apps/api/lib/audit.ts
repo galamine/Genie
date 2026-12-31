@@ -8,7 +8,7 @@ import { db } from './db.js';
  */
 const json = (v: unknown) => sql`${JSON.stringify(v ?? null)}::jsonb`;
 
-interface Field { column: 'monthly_cap' | 'active' | 'role'; action: AuditAction; value: unknown }
+interface Field { column: 'monthly_cap' | 'active' | 'ledger' | 'role'; action: AuditAction; value: unknown }
 
 /** Returns false if the row does not exist. Fields that already have the new value are not logged. */
 async function change(table: 'orgs' | 'users', id: string, actorId: string, org: SQL, subject: SQL, fields: Field[]): Promise<boolean> {
@@ -27,9 +27,10 @@ async function change(table: 'orgs' | 'users', id: string, actorId: string, org:
   return res.rows.length > 0;
 }
 
-export function changeOrg(actorId: string, id: string, set: { active?: boolean; monthlyCap?: number | null }) {
+export function changeOrg(actorId: string, id: string, set: { active?: boolean; ledger?: boolean; monthlyCap?: number | null }) {
   const fields: Field[] = [];
   if (set.active !== undefined) fields.push({ column: 'active', action: 'company.active', value: set.active });
+  if (set.ledger !== undefined) fields.push({ column: 'ledger', action: 'company.ledger', value: set.ledger });
   if (set.monthlyCap !== undefined) fields.push({ column: 'monthly_cap', action: 'company.limit', value: set.monthlyCap });
   return change('orgs', id, actorId, sql`old.id`, sql`old.name`, fields);
 }

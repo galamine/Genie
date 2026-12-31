@@ -1,5 +1,6 @@
-import { boolean, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
-import type { LetterLayout, TripDefaults } from './profile.js';
+import { sql } from 'drizzle-orm';
+import { bigint, boolean, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import type { Currency, LetterLayout, TripDefaults } from './profile.js';
 
 export const roleEnum = pgEnum('role', ['genie_admin', 'org_admin', 'operator']);
 
@@ -10,6 +11,8 @@ export const orgs = pgTable('orgs', {
   monthlyCap: integer('monthly_cap'),
   /** false = nobody in the company can sign in or read passports. */
   active: boolean('active').notNull().default(true),
+  /** Agency accounts. Off until the company agrees that Genie keeps passenger names, passport numbers and nationalities. */
+  ledger: boolean('ledger').notNull().default(false),
   // Company profile. Null until the company completes it.
   country: text('country'),
   contactName: text('contact_name'),
@@ -94,7 +97,7 @@ export const loginAttempts = pgTable('login_attempts', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-export type AuditAction = 'company.limit' | 'company.active' | 'user.role' | 'user.active' | 'invite.create' | 'invite.cancel';
+export type AuditAction = 'company.limit' | 'company.active' | 'company.ledger' | 'user.role' | 'user.active' | 'invite.create' | 'invite.cancel';
 
 /** What Genie admins changed in the portal. Written in the same SQL statement as the change (lib/audit.ts). */
 export const adminAudit = pgTable('admin_audit', {
@@ -117,3 +120,83 @@ export const passwordResets = pgTable('password_resets', {
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   usedAt: timestamp('used_at', { withTimezone: true }),
 });
+
+// ---- Agency accounts (lib/ledger.ts). The only tables with passenger details, and only for companies with `ledger` on. ----
+
+/** What the top of a company's statements shows, and the currency of its accounts. No row = the defaults. */
+export const ledgerSettings = pgTable('ledger_settings', {
+  orgId: uuid('org_id').primaryKey().references(() => orgs.id),
+  currency: text('currency').$type<Currency>().notNull().default('INR'),
+  address: text('address'),
+  bankDetails: text('bank_details'),
+  /** Data URL. */
+  logo: text('logo'),
+});
+
+export const agencies = pgTable('agencies', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orgId: uuid('org_id').notNull().references(() => orgs.id),
+  name: text('name').notNull(),
+  /** false = no new charges or payments. Its statement stays. */
+  active: boolean('active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex('agencies_name').on(t.orgId, sql`lower(${t.name})`)]);
+
+/** The passport log. These three details and nothing else. Removed after 90 days if never billed. */
+export const passengers = pgTable('passengers', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orgId: uuid('org_id').notNull().references(() => orgs.id),
+  name: text('name'),
+  passportNumber: text('passport_number'),
+  nationality: text('nationality'),
+  /** Set = marked "No charge". */
+  noChargeAt: timestamp('no_charge_at', { withTimezone: true }),
+  noChargeBy: uuid('no_charge_by').references(() => users.id),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('passengers_log').on(t.orgId, t.createdAt), index('passengers_age').on(t.createdAt)]);
+
+export type EntryKind = 'opening' | 'charge' | 'payment';
+
+/** Never deleted. A cancelled entry stays, and stops counting. Balance = opening + charges − payments. */
+export const ledgerEntries = pgTable('ledger_entries', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orgId: uuid('org_id').notNull().references(() => orgs.id),
+  agencyId: uuid('agency_id').notNull().references(() => agencies.id),
+  kind: text('kind').$type<EntryKind>().notNull(),
+  /** In the currency's smallest unit. Above zero, except an opening balance, which is below zero for an advance. */
+  amount: bigint('amount', { mode: 'number' }).notNull(),
+  date: date('date').notNull(),
+  // Charges. The passenger's details as they were billed. passengerId is null for a charge typed in the portal.
+  passengerId: uuid('passenger_id').references(() => passengers.id),
+  passengerName: text('passenger_name'),
+  passportNumber: text('passport_number'),
+  nationality: text('nationality'),
+  // Payments
+  mode: text('mode'),
+  note: text('note'),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  cancelReason: text('cancel_reason'),
+}, (t) => [
+  index('ledger_statement').on(t.agencyId, t.date),
+  index('ledger_passport').on(t.orgId, t.passportNumber),
+  index('ledger_passenger').on(t.passengerId),
+  uniqueIndex('one_active_charge').on(t.passengerId).where(sql`kind = 'charge' and cancelled_at is null`),
+  uniqueIndex('one_opening').on(t.agencyId).where(sql`kind = 'opening'`),
+]);
+
+/** Corrections and cancellations: the old and new values, who and when. Written in the same SQL statement as the change. */
+export const ledgerChanges = pgTable('ledger_changes', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orgId: uuid('org_id').notNull().references(() => orgs.id),
+  /** Null when the agency itself was changed. */
+  entryId: uuid('entry_id').references(() => ledgerEntries.id),
+  agencyId: uuid('agency_id').notNull().references(() => agencies.id),
+  action: text('action').$type<'correct' | 'cancel' | 'agency'>().notNull(),
+  before: jsonb('before').notNull(),
+  after: jsonb('after').notNull(),
+  actorId: uuid('actor_id').notNull().references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('ledger_changes_entry').on(t.entryId)]);

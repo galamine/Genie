@@ -24,6 +24,6 @@ export const POST = handle(async (req) => {
   if (org && !org.active) throw new HttpError(401, 'ACCOUNT_DISABLED');
   return json(req, {
     token: await signToken(user.id, user.sessionVersion),
-    user: { name: user.name, email: user.email, role: user.role, org: org?.name ?? null },
+    user: { name: user.name, email: user.email, role: user.role, org: org?.name ?? null, ledger: !!org?.ledger },
   });
 });

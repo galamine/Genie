@@ -11,7 +11,7 @@ declare const __GENIE_API_URL__: string;
 
 export interface Auth { token: string; user: { name?: string | null; email: string; role: string; org: string | null } }
 /** The signed-in person's company, kept so its trip settings also work offline. */
-export interface CompanyInfo { company: CompanyDraft | null; complete: boolean; canEdit: boolean; limitReached?: boolean }
+export interface CompanyInfo { company: CompanyDraft | null; complete: boolean; canEdit: boolean; limitReached?: boolean; ledger?: boolean }
 export interface Settings {
   apiUrl: string;
   defaults: { applying: string; lastDest: string; residence: string };
@@ -31,6 +31,7 @@ export interface Applicant {
   confirmed: string[];
   extra: { email: string; phone: string; phoneCode: string };
   fills?: Record<string, PageFill>;                          // by portal step key
+  charge?: { agency: string; amount: string };               // saved to the agency's account, as shown
   letterOk?: string;                                         // the letterKey the operator approved
 }
 

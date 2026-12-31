@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { db, schema } from '../lib/db.js';
 import { handle, HttpError, json, preflight, readBody, requireUser } from '../lib/http.js';
+import { changeLedger, readLedger } from '../lib/ledger.js';
 import { limitReached } from '../lib/limits.js';
 import { companyComplete, CompanySchema } from '../lib/profile.js';
 
@@ -9,8 +10,12 @@ export const OPTIONS = preflight;
 const { orgs } = schema;
 const profile = { name: orgs.name, country: orgs.country, contactName: orgs.contactName, phone: orgs.phone, email: orgs.email, licenceNo: orgs.licenceNo, defaults: orgs.defaults };
 
+/** Agency accounts: see lib/ledger.ts. They share this file because of the 12-function limit. */
+export const POST = handle(async (req) => json(req, await changeLedger(req)));
+
 /** The signed-in person's own company, and whether it can still read passports this month. */
 export const GET = handle(async (req) => {
+  if (new URL(req.url).searchParams.has('ledger')) return json(req, await readLedger(req));
   const user = await requireUser(req);
   // The sponsor letter is large, so it is only sent when asked for. It shares this file because of the 12-function limit.
   if (new URL(req.url).searchParams.has('letter')) {
@@ -18,10 +23,10 @@ export const GET = handle(async (req) => {
     const [letter] = user.orgId ? await db().select({ image: orgLetters.image, layout: orgLetters.layout }).from(orgLetters).where(eq(orgLetters.orgId, user.orgId)).limit(1) : [];
     return json(req, { letter: letter ?? null });
   }
-  const [row] = user.orgId ? await db().select({ ...profile, id: orgs.id, monthlyCap: orgs.monthlyCap }).from(orgs).where(eq(orgs.id, user.orgId)).limit(1) : [];
-  if (!row) return json(req, { company: null, complete: true, canEdit: false, limitReached: false });
-  const { id, monthlyCap, ...company } = row;
-  return json(req, { company, complete: companyComplete(company), canEdit: user.role !== 'operator', limitReached: await limitReached(id, monthlyCap) });
+  const [row] = user.orgId ? await db().select({ ...profile, id: orgs.id, monthlyCap: orgs.monthlyCap, ledger: orgs.ledger }).from(orgs).where(eq(orgs.id, user.orgId)).limit(1) : [];
+  if (!row) return json(req, { company: null, complete: true, canEdit: false, limitReached: false, ledger: false });
+  const { id, monthlyCap, ledger, ...company } = row;
+  return json(req, { company, complete: companyComplete(company), canEdit: user.role !== 'operator', limitReached: await limitReached(id, monthlyCap), ledger: ledger && user.role !== 'genie_admin' });
 });
 
 export const PUT = handle(async (req) => {

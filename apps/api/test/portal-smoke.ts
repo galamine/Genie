@@ -2,25 +2,14 @@
  * Drives the built admin portal in Chromium against the real endpoints and an in-memory Postgres. No live data.
  *   npm run build -w @genie/portal; npx tsx apps/api/test/portal-smoke.ts [screenshot folder]
  */
-import { PGlite } from '@electric-sql/pglite';
 import bcrypt from 'bcryptjs';
-import { generateDrizzleJson, generateMigration } from 'drizzle-kit/api';
-import { drizzle } from 'drizzle-orm/pglite';
-import { existsSync, readFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import { dirname, extname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { setDb } from '../lib/db.js';
 import * as schema from '../lib/schema.js';
+import { startPortal } from './portal-server.js';
 
-process.env.JWT_SECRET = 'test-secret-test-secret-test-secret';
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const shots = process.argv[2] ?? '.';
-const pg = new PGlite();
-const db = drizzle(pg, { schema });
-for (const s of await generateMigration(generateDrizzleJson({}), generateDrizzleJson(schema))) await pg.exec(s);
-setDb(db);
+const { db, url, close } = await startPortal();
 const PASSWORD = 'portal test password';
 const [org] = await db.insert(schema.orgs).values({ name: 'Galamane Test' }).returning();
 const [boss] = await db.insert(schema.users).values({ email: 'admin@example.com', name: 'Admin', passwordHash: await bcrypt.hash(PASSWORD, 4), role: 'genie_admin', orgId: org.id }).returning();
@@ -39,26 +28,6 @@ for (const [name, perDay, quietFor, cap] of [['Muscat Tours', 9, 0, null], ['Gul
 }
 await db.insert(schema.fillEvents).values(Array.from({ length: 8 }, () => ({ userId: boss.id, portal: 'oman-evisa', step: 'step1', extensionVersion: '0.1.0', results: [{ field: 'placeOfIssue', outcome: 'not_found' as const }, { field: 'givenName', outcome: 'filled' as const }] })));
 
-const csp = JSON.parse(readFileSync(join(root, 'vercel.json'), 'utf8')).headers[0].headers as { key: string; value: string }[];
-const MIME: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
-const server = createServer(async (req, res) => {
-  const { pathname } = new URL(req.url!, 'http://x');
-  for (const { key, value } of csp) res.setHeader(key, value);
-  if (pathname.startsWith('/api/')) {
-    const mod = await import(`../${pathname.slice(1)}.ts`);
-    const chunks: Buffer[] = [];
-    for await (const c of req) chunks.push(c as Buffer);
-    const r: Response = await mod[req.method!](new Request(`http://localhost${req.url}`, { method: req.method, headers: req.headers as Record<string, string>, body: chunks.length ? Buffer.concat(chunks) : undefined }));
-    res.writeHead(r.status, { 'content-type': 'application/json' }).end(await r.text());
-    return;
-  }
-  const file = join(root, 'public', pathname === '/' ? 'index.html' : pathname);
-  if (!existsSync(file)) { res.writeHead(404).end(); return; }
-  res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
-});
-await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
 const errors: string[] = [];
@@ -72,7 +41,7 @@ const dialog = page.getByRole('dialog'), confirm = page.getByRole('alertdialog')
 const open = async (name: string) => { await page.getByRole('link', { name, exact: true }).first().click(); await page.getByRole('heading', { level: 1, name }).waitFor(); };
 const pick = async (label: string, option: string) => { await page.getByRole('combobox', { name: label, exact: true }).click(); await page.getByRole('option', { name: option, exact: true }).click(); };
 const toast = (text: string) => page.locator('[data-sonner-toast]', { hasText: text }).first().waitFor();
-const signIn = async (p: typeof page, email: string, password: string) => { await p.fill('#email', email); await p.fill('#password', password); await p.click('text=Sign in'); };
+const signIn = async (p: typeof page, email: string, password: string) => { await p.fill('#email', email); await p.fill('#password', password); await p.click('button:has-text("Sign in")'); };
 const seen: Record<string, unknown> = {};
 
 // Sign in
@@ -244,9 +213,9 @@ await page.waitForTimeout(500);
 seen.stillSignedIn = await page.getByRole('heading', { name: 'Audit log' }).count();
 seen.otherDevice = (await fetch(`${url}/api/company`, { headers: { authorization: `Bearer ${second.token}` } })).status;
 await button('Log out').click();
-await page.getByText('Admin portal').waitFor();
+await page.getByRole('heading', { name: 'Sign in to Genie' }).waitFor();
 seen.sessionCleared = await page.evaluate(() => sessionStorage.length);
 console.log(JSON.stringify({ seen, errors }, null, 1));
 await browser.close();
-server.close();
+close();
 process.exit(errors.length ? 1 : 0);

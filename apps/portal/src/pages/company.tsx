@@ -15,7 +15,7 @@ import { usePeriod } from '@/pages/dashboard';
 import { companyInviteColumns } from '@/pages/invites';
 import { teamColumns, usePersonRows } from '@/pages/people';
 
-const patch = (id: string, set: { active?: boolean; monthlyCap?: number | null }) => () => api('/api/admin/companies', 'PATCH', { id, ...set });
+const patch = (id: string, set: { active?: boolean; ledger?: boolean; monthlyCap?: number | null }) => () => api('/api/admin/companies', 'PATCH', { id, ...set });
 
 function Limit({ company: c }: { company: Company }) {
   const { run, busy } = useChange();
@@ -52,6 +52,23 @@ function Profile({ company: c }: { company: Company }) {
   );
 }
 
+function Accounts({ company: c }: { company: Company }) {
+  const { run, busy } = useChange();
+  return (
+    <Card className="mb-4">
+      <CardHeader><CardTitle>Agency accounts</CardTitle></CardHeader>
+      <CardContent className="flex flex-wrap items-center gap-4">
+        <p className="min-w-0 flex-1 basis-80 text-muted-foreground">{c.ledger
+          ? 'On. Genie keeps the name, passport number and nationality of each passenger this company reads. Its people sign in to this portal to see them. You cannot.'
+          : 'Off. When it is on, Genie keeps the name, passport number and nationality of each passenger this company reads, so it can bill its travel agencies.'}</p>
+        {c.ledger
+          ? <Confirm trigger={<Button variant="outline" disabled={busy}>Turn off accounts</Button>} title="Turn off agency accounts?" text="The company can no longer open its accounts, and new passports are not logged. Nothing is deleted: turning it on again brings the accounts back." action="Turn off" onConfirm={() => run(patch(c.id, { ledger: false }), 'Agency accounts are off')} />
+          : <Confirm trigger={<Button variant="outline" disabled={busy}>Turn on accounts</Button>} title={`Turn on agency accounts for ${c.name}?`} text="Only do this after the company has agreed that Genie keeps these three passenger details." action="Turn on" safe onConfirm={() => run(patch(c.id, { ledger: true }), 'Agency accounts are on')} />}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function CompanyPage() {
   const id = useParams().id!;
   const companies = useCompanies(), people = usePersonRows(), invites = useInvites();
@@ -79,6 +96,7 @@ export function CompanyPage() {
       </PageHead>
       {error && <ErrorNote retry={() => { void stats.refetch(); people.refetch(); void invites.refetch(); }}>{error.message}</ErrorNote>}
       <div className="mb-4 grid gap-4 lg:grid-cols-2"><Limit company={company} /><Profile company={company} /></div>
+      <Accounts company={company} />
       <div className="mt-6 mb-3 flex items-center justify-between"><h2 className="text-base font-semibold">Usage</h2><PeriodSwitch value={days} onChange={setDays} /></div>
       <Tiles stats={stats.data} scope="people" />
       <div className="mt-4 grid gap-4 lg:grid-cols-3">

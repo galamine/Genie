@@ -5,10 +5,10 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import type { Company, Days, Invite } from '@/lib/api';
+import { type Company, type Days, type Invite, isStaff } from '@/lib/api';
 
 export function PageHead({ title, sub, back, children }: { title: string; sub?: ReactNode; back?: ReactNode; children?: ReactNode }) {
-  useEffect(() => { document.title = `${title} · Genie admin`; }, [title]);
+  useEffect(() => { document.title = `${title} · ${isStaff() ? 'Genie admin' : 'Genie'}`; }, [title]);
   return (
     <div className="mb-5">
       {back}
@@ -65,6 +65,11 @@ export function Pick({ label, value, onChange, options, className }: { label: st
   );
 }
 
+/** A dropdown for forms: sent with the form, and checked by the browser. */
+export const FormSelect = ({ className, ...props }: ComponentProps<'select'>) => (
+  <select className={cn('h-9 w-full rounded-md border border-input bg-card px-2.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50', className)} {...props} />
+);
+
 export function PeriodSwitch({ value, onChange }: { value: Days; onChange: (d: Days) => void }) {
   return (
     <div role="group" aria-label="Period" className="flex rounded-full bg-secondary p-1">
@@ -76,13 +81,13 @@ export function PeriodSwitch({ value, onChange }: { value: Days; onChange: (d: D
   );
 }
 
-export function Confirm({ trigger, title, text, action, onConfirm }: { trigger: ReactNode; title: string; text: string; action: string; onConfirm: () => void }) {
+export function Confirm({ trigger, title, text, action, safe, onConfirm }: { trigger: ReactNode; title: string; text: string; action: string; safe?: boolean; onConfirm: () => void }) {
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader><AlertDialogTitle className="min-w-0 break-words">{title}</AlertDialogTitle><AlertDialogDescription>{text}</AlertDialogDescription></AlertDialogHeader>
-        <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={onConfirm}>{action}</AlertDialogAction></AlertDialogFooter>
+        <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction variant={safe ? 'default' : 'destructive'} onClick={onConfirm}>{action}</AlertDialogAction></AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
   );
