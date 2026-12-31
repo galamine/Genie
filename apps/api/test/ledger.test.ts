@@ -20,6 +20,7 @@ const companies = await import('../api/admin/companies.js');
 const { signToken } = await import('../lib/http.js');
 
 const day = (offset = 0) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+const noTerms = { usualPrice: null, creditLimit: null };
 const uuid = () => crypto.randomUUID();
 let admin = '', operator = '', stranger = '', staff = '', orgId = '';
 
@@ -32,7 +33,7 @@ const get = async (query: string, token = operator) => (await send('GET', token,
 const post = (token: string, body: object) => send('POST', token, '', body);
 const agencyNamed = async (name: string) => (await get('agencies')).agencies.find((a: { name: string }) => a.name === name);
 const newAgency = async (name: string, opening = 0, date = day(-60)) => {
-  expect((await post(admin, { do: 'addAgency', name, opening: { amount: opening, date } })).status).toBe(200);
+  expect((await post(admin, { do: 'addAgency', ...noTerms, name, opening: { amount: opening, date } })).status).toBe(200);
   return (await agencyNamed(name)).id as string;
 };
 let n = 0;
@@ -85,8 +86,8 @@ describe('who can use the accounts', () => {
     expect((await post(operator, p)).body).toEqual({ saved: true });
     for (const body of [
       { do: 'cancel', id: c.id, reason: 'x' }, { do: 'correct', id: p.id, set: { kind: 'payment', agencyId: id, amount: 1, date: day(), mode: 'Cash', note: null } },
-      { do: 'addAgency', name: 'Mine', opening: { amount: 0, date: day() } }, { do: 'changeAgency', id, name: 'Renamed', active: false },
-      { do: 'settings', currency: 'OMR', address: null, bankDetails: null, logo: null },
+      { do: 'addAgency', ...noTerms, name: 'Mine', opening: { amount: 0, date: day() } }, { do: 'changeAgency', ...noTerms, id, name: 'Renamed', active: false },
+      { do: 'settings', currency: 'OMR', address: null, bankDetails: null, logo: null }, { do: 'importAgencies', agencies: [{ name: 'Mine', amount: 0, date: day() }] },
     ]) expect(await post(operator, body)).toMatchObject({ status: 403, body: { code: 'NOT_ALLOWED' } });
     expect((await agencyNamed('Rights')).balance).toBe(850_000 - 1_000_000);
   });
@@ -99,14 +100,14 @@ describe('who can use the accounts', () => {
     expect((await get('passengers', stranger)).rows).toEqual([]);
     expect((await get(`statement&agency=${id}`, stranger)).code).toBe('AGENCY_GONE');
     expect((await get(`changes&agency=${id}`, stranger)).rows).toEqual([]);
-    const theirs = (await post(stranger, { do: 'addAgency', name: 'Private', opening: { amount: 0, date: day() } }), (await get('agencies', stranger)).agencies[0].id);
+    const theirs = (await post(stranger, { do: 'addAgency', ...noTerms, name: 'Private', opening: { amount: 0, date: day() } }), (await get('agencies', stranger)).agencies[0].id);
     expect((await post(stranger, charge(id))).body.code).toBe('AGENCY_GONE');
     expect((await post(stranger, payment(id))).body.code).toBe('AGENCY_GONE');
     expect((await post(stranger, charge(theirs, { passengerId: passenger.id }))).body.code).toBe('ENTRY_GONE');
     expect((await post(stranger, { do: 'cancel', id: c.id, reason: 'x' })).body.code).toBe('ENTRY_GONE');
     expect((await post(stranger, { do: 'correct', id: c.id, set: { kind: 'charge', agencyId: theirs, amount: 1, date: day(), name: 'A', passportNumber: 'B', nationality: 'IND' } })).body.code).toBe('ENTRY_GONE');
     expect((await post(stranger, { do: 'noCharge', id: passenger.id, on: true })).body.code).toBe('ENTRY_GONE');
-    expect((await post(stranger, { do: 'changeAgency', id, name: 'Taken', active: false })).body.code).toBe('AGENCY_GONE');
+    expect((await post(stranger, { do: 'changeAgency', ...noTerms, id, name: 'Taken', active: false })).body.code).toBe('AGENCY_GONE');
     await post(stranger, { do: 'updatePassenger', id: passenger.id, name: 'HACK', passportNumber: 'H', nationality: 'IND' });
     // Nor can an admin move an entry to another company's agency.
     expect((await post(admin, { do: 'correct', id: c.id, set: { kind: 'charge', agencyId: theirs, amount: 1, date: day(), name: 'A', passportNumber: 'B', nationality: 'IND' } })).body.code).toBe('AGENCY_GONE');
@@ -201,8 +202,8 @@ describe('corrections', () => {
 
   it('agency names are unique, and an agency that is off takes no new entries', async () => {
     const id = await newAgency('Unique');
-    expect((await post(admin, { do: 'addAgency', name: 'UNIQUE', opening: { amount: 0, date: day() } })).body.code).toBe('AGENCY_EXISTS');
-    await post(admin, { do: 'changeAgency', id, name: 'Unique Tours', active: false });
+    expect((await post(admin, { do: 'addAgency', ...noTerms, name: 'UNIQUE', opening: { amount: 0, date: day() } })).body.code).toBe('AGENCY_EXISTS');
+    await post(admin, { do: 'changeAgency', ...noTerms, id, name: 'Unique Tours', active: false });
     expect((await post(operator, charge(id))).body.code).toBe('AGENCY_GONE');
     expect((await post(operator, payment(id))).body.code).toBe('AGENCY_GONE');
     expect((await get(`changes&agency=${id}`)).rows[0]).toMatchObject({ action: 'agency', before: { agency: 'Unique', active: true }, after: { agency: 'Unique Tours', active: false } });
@@ -292,5 +293,87 @@ describe('passport log', () => {
     expect(await find('OLD')).toHaveLength(3); // only the daily job cleans up
     expect((await health.GET(new Request('http://test/', { headers: { 'user-agent': 'vercel-cron/1.0' } }))).status).toBe(200);
     expect((await find('OLD')).map((p: any) => p.passportNumber).sort()).toEqual(['OLD2', 'OLD3']);
+  });
+});
+
+describe('import, prices and limits', () => {
+  it('adds every agency with its opening balance, or none of them', async () => {
+    const before = (await get('agencies')).agencies.length, date = day(-3);
+    const send = (...names: [string, number][]) => post(admin, { do: 'importAgencies', agencies: names.map(([name, amount]) => ({ name, amount, date })) });
+    await newAgency('Imported before');
+    expect((await send(['Import A', 100], ['IMPORTED BEFORE', 5])).body.code).toBe('AGENCY_EXISTS');
+    expect((await send(['Import A', 100], ['import a', 5])).body.code).toBe('AGENCY_EXISTS');
+    expect((await send(['Import A', 1.5])).body.code).toBe('LEDGER_DETAILS');
+    expect((await send()).body.code).toBe('LEDGER_DETAILS');
+    expect((await get('agencies')).agencies).toHaveLength(before + 1);
+    expect((await send(['Import A', 100], ["Import'; B", -250], ['Import C', 0])).body).toEqual({ saved: true });
+    expect([(await agencyNamed('Import A')).balance, (await agencyNamed("Import'; B")).balance, (await agencyNamed('Import C')).balance]).toEqual([100, -250, 0]);
+    expect((await get(`statement&agency=${(await agencyNamed('Import C')).id}`)).opening).toMatchObject({ amount: 0, date }); // can be corrected later
+    expect((await get('agencies', stranger)).agencies.map((a: any) => a.name)).not.toContain('Import A');
+  });
+
+  it('keeps a usual price and a credit limit, with their history, and they fix the currency too', async () => {
+    const id = await newAgency('Terms');
+    await post(admin, { do: 'changeAgency', id, name: 'Terms', active: true, usualPrice: 850_000, creditLimit: 5_000_000 });
+    expect(await agencyNamed('Terms')).toMatchObject({ usualPrice: 850_000, creditLimit: 5_000_000 });
+    expect((await get(`statement&agency=${id}`)).agency).toMatchObject({ usualPrice: 850_000, creditLimit: 5_000_000 });
+    expect((await get(`changes&agency=${id}`)).rows).toEqual([expect.objectContaining({ before: { agency: 'Terms', active: true, ...noTerms }, after: { agency: 'Terms', active: true, usualPrice: 850_000, creditLimit: 5_000_000 } })]);
+    expect((await post(admin, { do: 'changeAgency', id, name: 'Terms', active: true, usualPrice: 0, creditLimit: null })).body.code).toBe('LEDGER_DETAILS');
+    // Going over the limit is only a warning on the screen.
+    expect((await post(operator, charge(id, { amount: 6_000_000 }))).body.saved).toBe(true);
+    const [c] = await testDb.insert(schema.orgs).values({ name: 'Fresh Co', ledger: true }).returning();
+    const [u] = await testDb.insert(schema.users).values({ email: 'admin@c.com', passwordHash: 'x', role: 'org_admin', orgId: c.id }).returning();
+    const fresh = await signToken(u.id), settings = { do: 'settings', currency: 'OMR', address: null, bankDetails: null, logo: null };
+    await post(fresh, { do: 'addAgency', name: 'Priced', usualPrice: 100, creditLimit: null, opening: { amount: 0, date: day() } });
+    expect((await post(fresh, settings)).body.code).toBe('CURRENCY_LOCKED');
+  });
+});
+
+describe('reports', () => {
+  const aged = async (name: string, on = day()) => (await get(`ages&on=${on}`)).rows.find((r: any) => r.name === name);
+
+  it('payments clear the oldest charges first', async () => {
+    const id = await newAgency('Ages', 1000, day(-120));
+    for (const [age, amount] of [[90, 200], [61, 300], [60, 400], [31, 500], [30, 600], [0, 700]]) await post(operator, charge(id, { amount, date: day(-age) }));
+    expect(await aged('Ages')).toEqual({ id, name: 'Ages', balance: 3700, d30: 1300, d60: 900, d90: 500, older: 1000 });
+    await post(operator, payment(id, { amount: 1100, date: day() }));
+    expect(await aged('Ages')).toMatchObject({ balance: 2600, d30: 1300, d60: 900, d90: 400, older: 0 });
+    const c = charge(id, { amount: 999 });
+    await post(operator, c); await post(admin, { do: 'cancel', id: c.id, reason: 'x' });
+    expect(await aged('Ages')).toMatchObject({ balance: 2600 }); // cancelled entries do not count
+    expect(await aged('Ages', day(-45))).toMatchObject({ balance: 1900, d30: 700, d60: 200, d90: 1000, older: 0 }); // as it was that day
+    expect(await aged('Ages', day(-200))).toBeUndefined();
+  });
+
+  it('an advance is used up before anything counts as owed, and shows below zero', async () => {
+    const id = await newAgency('Ahead', -500, day(-100));
+    expect(await aged('Ahead')).toMatchObject({ balance: -500, d30: 0, older: 0 });
+    await post(operator, charge(id, { amount: 800, date: day(-40) }));
+    expect(await aged('Ahead')).toMatchObject({ balance: 300, d30: 0, d60: 300 });
+    await post(operator, payment(id, { amount: 300 }));
+    expect(await aged('Ahead')).toBeUndefined(); // settled
+  });
+
+  it('the ages always add up to what the agencies owe', async () => {
+    const { rows } = await get(`ages&on=${day(1)}`), { agencies } = await get('agencies');
+    for (const r of rows) {
+      expect(r.balance).toBe(agencies.find((a: any) => a.id === r.id).balance);
+      expect(r.d30 + r.d60 + r.d90 + r.older).toBe(Math.max(0, r.balance));
+    }
+    expect(rows).toHaveLength(agencies.filter((a: any) => a.balance).length);
+  });
+
+  it('adds up a month per agency and per person', async () => {
+    const id = await newAgency('Month', 5000, '2024-02-01');
+    await post(operator, charge(id, { amount: 100, date: '2024-02-01' })); await post(admin, charge(id, { amount: 200, date: '2024-02-29' }));
+    await post(operator, payment(id, { amount: 50, date: '2024-02-15' }));
+    await post(operator, charge(id, { amount: 999, date: '2024-01-31' })); await post(operator, charge(id, { amount: 999, date: '2024-03-01' }));
+    expect(await get('month&month=2024-02')).toEqual({
+      currency: 'INR', month: '2024-02', agencies: [{ id, name: 'Month', visas: 2, charged: 300, paid: 50 }],
+      people: [expect.objectContaining({ name: 'Asha', visas: 1, charged: 200, paid: 0 }), expect.objectContaining({ name: 'Omar', visas: 1, charged: 100, paid: 50 })],
+    });
+    expect((await get('month&month=2024-02', stranger)).agencies).toEqual([]);
+    expect((await get(`ages&on=${day()}`, stranger)).rows).toEqual([]);
+    expect((await send('GET', operator, '?ledger=month&month=2024-13')).body.code).toBe('BAD_REQUEST');
   });
 });

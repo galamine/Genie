@@ -17,6 +17,8 @@ export const whoAmI = () => me()?.name || me()?.email || 'Admin';
 /** What to show. The server checks every request by itself. */
 export const isStaff = () => me()?.role === 'genie_admin';
 export const isCompanyAdmin = () => me()?.role === 'org_admin';
+/** Whether the company has agency accounts. */
+export const hasAccounts = () => !!me()?.ledger;
 export function signOut() { sessionStorage.removeItem(TOKEN); sessionStorage.removeItem(WHO); changed(); }
 export const setToken = (token: string) => sessionStorage.setItem(TOKEN, token);
 
@@ -39,7 +41,8 @@ export async function api<T = unknown>(path: string, method = 'GET', body?: unkn
 
 export async function signIn(email: string, password: string) {
   const r = await api<{ token: string; user: Me }>('/api/auth/login', 'POST', { email, password });
-  if (r.user.role !== 'genie_admin' && !r.user.ledger) throw new ApiError('Agency accounts are not turned on for your company. Ask Galamane, or use the Genie extension.');
+  // A company admin can always manage staff here.
+  if (r.user.role === 'operator' && !r.user.ledger) throw new ApiError('Agency accounts are not turned on for your company. Ask Galamane, or use the Genie extension.');
   setToken(r.token);
   sessionStorage.setItem(WHO, JSON.stringify(r.user));
   changed();
@@ -73,7 +76,7 @@ export interface Read {
   portal: string; orgId: string | null; company: string | null; person: string | null; email: string;
 }
 export interface Change {
-  id: string; createdAt: string; action: 'company.limit' | 'company.active' | 'company.ledger' | 'company.letter' | 'user.role' | 'user.active' | 'invite.create' | 'invite.cancel';
+  id: string; createdAt: string; action: 'company.limit' | 'company.active' | 'company.ledger' | 'company.letter' | 'user.role' | 'user.active' | 'user.reset' | 'invite.create' | 'invite.cancel';
   subject: string; before: unknown; after: unknown; orgId: string | null; company: string | null; actor: string | null; actorEmail: string;
 }
 interface Paged<T> { rows: T[]; total: number; pageSize: number }

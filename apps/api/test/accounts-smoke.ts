@@ -5,6 +5,7 @@
 import bcrypt from 'bcryptjs';
 import { join } from 'node:path';
 import { chromium, type Page } from 'playwright';
+import writeXlsxFile from 'write-excel-file/node';
 import * as schema from '../lib/schema.js';
 import { startPortal } from './portal-server.js';
 
@@ -21,12 +22,13 @@ await db.insert(schema.passengers).values(['ONE', 'TWO', 'THREE'].map((n, i) => 
 const browser = await chromium.launch();
 const errors: string[] = [], seen: Record<string, unknown> = {};
 const day = (offset = 0) => { const d = new Date(Date.now() + offset * 86_400_000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-async function signIn(email: string): Promise<Page> {
+async function signIn(email: string, password = PASSWORD): Promise<Page> {
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 860 }, acceptDownloads: true })).newPage();
+  page.setDefaultTimeout(10_000);
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/40[0-9]/.test(m.text())) errors.push(m.text()); });
   await page.goto(url);
-  await page.fill('#email', email); await page.fill('#password', PASSWORD); await page.click('button:has-text("Sign in")');
+  await page.fill('#email', email); await page.fill('#password', password); await page.click('button:has-text("Sign in")');
   return page;
 }
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true });
@@ -38,8 +40,36 @@ const shot = (p: Page, name: string) => p.screenshot({ path: join(shots, `accoun
 const balance = (p: Page, text: string) => p.getByTestId('balance').filter({ hasText: text }).waitFor();
 
 // Accounts are off until Galamane turns them on.
-const refused = await signIn('admin@example.com');
+const refused = await signIn('operator@example.com');
 seen.off = await refused.getByRole('alert').innerText();
+
+// A company admin can manage staff even without accounts: invite, turn off and on, and a reset code that the operator uses.
+const early = await signIn('admin@example.com');
+await early.getByRole('heading', { name: 'Staff' }).waitFor();
+seen.menuWithoutAccounts = await early.getByRole('navigation').first().getByRole('link').allInnerTexts();
+await button(early, 'Invite operators').click();
+await dialog(early).getByLabel('How many people can use it').fill('3');
+await button(early, 'Create code').click();
+await early.getByTestId('code').waitFor();
+await button(early, 'Done').click();
+await row(early, '0 of 3').waitFor();
+seen.adminRowButtons = await row(early, 'admin@example.com').getByRole('button').count();
+await row(early, 'operator@example.com').getByRole('button', { name: 'Turn off' }).click();
+await early.getByRole('alertdialog').getByRole('button', { name: 'Turn off' }).click();
+await row(early, 'operator@example.com').getByRole('button', { name: 'Turn on' }).click();
+await row(early, 'operator@example.com').getByRole('button', { name: 'Reset password' }).click();
+await button(early, 'Create reset code').click();
+const resetCode = await early.getByTestId('code').innerText();
+await shot(early, 'reset-code');
+await button(early, 'Done').click();
+await shot(early, 'staff');
+await button(refused, 'Forgot password?').click();
+await refused.getByLabel('Reset code').fill(resetCode); await refused.locator('#next').fill('a brand new secret'); await refused.locator('#again').fill('something else 1');
+await button(refused, 'Save password').click();
+seen.mismatch = await refused.getByRole('alert').innerText();
+await shot(refused, 'forgot');
+await refused.locator('#again').fill('a brand new secret'); await button(refused, 'Save password').click();
+seen.afterReset = [await refused.getByRole('status').innerText(), await refused.locator('#email').inputValue()];
 const staff = await signIn('staff@example.com');
 await go(staff, /^Companies/); await staff.getByRole('link', { name: 'Gulf Visa Services' }).click();
 await button(staff, 'Turn on accounts').click();
@@ -72,7 +102,7 @@ await dialog(admin).getByLabel('This is').selectOption('advance');
 await submit(admin, 'Add agency');
 
 // The operator bills from the passport log: nothing is typed twice.
-const page = await signIn('operator@example.com');
+const page = await signIn('operator@example.com', 'a brand new secret');
 await page.getByText('3 passengers are not billed yet').click();
 await row(page, 'TEST PASSENGER THREE').getByRole('button', { name: 'No charge' }).click();
 await row(page, 'TEST PASSENGER THREE').waitFor({ state: 'detached' });
@@ -150,10 +180,71 @@ await admin.getByTestId('total').filter({ hasText: '₹6,249.75' }).waitFor();
 seen.agencies = (await admin.locator('tbody tr').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
 await shot(admin, 'agencies');
 
+// Import: the sample can be imported as it is; a sheet with mistakes shows them and cannot.
+const today = new Date(`${day()}T00:00:00Z`), ARABIC = 'شركة النور للسفر والسياحة 24 (مسقط)';
+const xlsx = (rows: [string, unknown, string][]) => writeXlsxFile([['Agency name', 'Opening balance', 'Balance type', 'Balance date'].map((value) => ({ value })), ...rows.map(([name, n, type]) => [{ value: name }, { value: n as number }, { value: type }, { type: Date, value: today, format: 'dd-mm-yyyy' }])] as never, {}).toBuffer();
+const choose = async (name: string, buffer: Buffer) => dialog(admin).getByLabel('Excel file (.xlsx)').setInputFiles({ name, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer });
+await button(admin, 'Import from Excel').click();
+await choose('notes.xlsx', Buffer.from('not a sheet'));
+seen.notASheet = await dialog(admin).getByRole('alert').innerText();
+await choose('bad.xlsx', await xlsx([['Good One', 10, ''], ['blue lagoon travels', 'many', 'Owes us'], ['Good One', -5, 'Owes us']]));
+await dialog(admin).getByText('2 rows need fixing').waitFor();
+seen.importProblems = (await dialog(admin).locator('tbody tr').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
+seen.importBlocked = await button(admin, 'Import').isDisabled();
+await shot(admin, 'import-problems');
+const wait = admin.waitForEvent('download'); await button(admin, 'Download the sample').click(); await (await wait).saveAs(join(shots, 'sample.xlsx'));
+await dialog(admin).getByLabel('Excel file (.xlsx)').setInputFiles(join(shots, 'sample.xlsx'));
+await dialog(admin).getByText('Check the list, then import').waitFor();
+await shot(admin, 'import');
+await submit(admin, 'Import 3 agencies');
+await button(admin, 'Import from Excel').click();
+await choose('arabic.xlsx', await xlsx([[ARABIC, 4200, 'Owes us']]));
+await submit(admin, 'Import 1 agency');
+
+// A usual price fills itself in, and going over the limit is a warning only.
+await admin.getByRole('link', { name: 'Sample Travels A' }).click();
+await button(admin, 'Edit agency').click();
+await dialog(admin).getByLabel('Usual visa price, optional').fill('9,000'); await dialog(admin).getByLabel('Credit limit, optional').fill('50000');
+await shot(admin, 'terms');
+await submit(admin, 'Save');
+await button(admin, 'Add charge').click();
+await dialog(admin).getByLabel('Passenger name').fill('TEST PASSENGER FOUR'); await dialog(admin).getByLabel('Passport number').fill('X0000004'); await dialog(admin).getByLabel('Nationality').selectOption('IND');
+seen.prefilled = await dialog(admin).getByLabel(/^Amount/).inputValue();
+seen.limit = await dialog(admin).getByRole('status').innerText();
+await shot(admin, 'over-limit');
+await dialog(admin).getByLabel(/^Amount/).fill('8800');
+await submit(admin, 'Add visa charge');
+await balance(admin, '₹53,800'); await admin.getByText('Over limit').waitFor();
+await go(admin, /^Agencies/); await row(admin, 'Sample Travels A').getByText('over limit').waitFor();
+await shot(admin, 'agencies-limit');
+
+// Arabic in the PDF
+await go(admin, /Statement details/);
+await admin.getByLabel('Address').fill(`شارع السلطان قابوس، بناية 12\nMuscat, Oman`); await button(admin, 'Save').click();
+await admin.getByText('Statement details saved').waitFor();
+await go(admin, /^Agencies/); await admin.getByRole('link', { name: ARABIC }).click(); await admin.getByTestId('balance').waitFor();
+await button(admin, 'Add payment').click();
+await dialog(admin).getByLabel(/Amount/).fill('200'); await dialog(admin).getByLabel('Payment mode').selectOption('Bank transfer'); await dialog(admin).getByLabel('Note').fill('دفعة نقدية رقم 7');
+await submit(admin, 'Add payment'); await balance(admin, '₹4,000');
+await admin.waitForTimeout(300);
+const pdf = admin.waitForEvent('download'); await button(admin, 'PDF').click(); await (await pdf).saveAs(join(shots, 'arabic.pdf'));
+
+// Reports
+await go(admin, /^Reports/); await row(admin, 'Blue Lagoon Travels').waitFor();
+seen.owing = (await admin.locator('tbody tr').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
+await admin.waitForTimeout(3000); // the notices close
+await shot(admin, 'owing');
+const file = async (name: string) => { const d = admin.waitForEvent('download'); await button(admin, 'Excel').click(); await (await d).saveAs(join(shots, name)); return (await d).suggestedFilename(); };
+seen.reportFiles = [await file('owing.xlsx')];
+await button(admin, 'Monthly summary').click(); await row(admin, 'Omar').waitFor();
+seen.month = (await admin.locator('tbody tr').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
+await shot(admin, 'month');
+(seen.reportFiles as string[]).push(await file('month.xlsx'));
+
 // Phone
 await page.setViewportSize({ width: 390, height: 844 });
 seen.phoneOverflow = [];
-for (const path of ['', 'passports']) {
+for (const path of ['', 'passports', 'reports', 'reports?show=month']) {
   await page.goto(`${url}/#/${path}`); await page.locator('tbody tr').first().waitFor(); await page.waitForTimeout(200);
   (seen.phoneOverflow as boolean[]).push(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth));
 }

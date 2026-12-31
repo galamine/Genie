@@ -77,6 +77,7 @@ export const POST = handle(async (req, ref) => {
     warnings: v.warnings,
     mrz: v.mrz,
     passenger,
+    arabic: v.arabic,
   };
   return json(req, body);
 });

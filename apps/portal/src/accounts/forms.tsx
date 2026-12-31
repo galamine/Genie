@@ -1,8 +1,8 @@
-import { allCountries, amountText, type Currency, CURRENCY_CODES, localDay, parseAmount, PAYMENT_MODES } from '@genie/profile';
+import { allCountries, amountText, type Currency, CURRENCY_CODES, localDay, money, overLimit, parseAmount, PAYMENT_MODES } from '@genie/profile';
 import { useQueryClient } from '@tanstack/react-query';
 import { type ComponentProps, type ReactNode, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { type Agency, change, dayText, type Entry, type Header, type Passenger, type Repeat, type Statement, useAgencies } from '@/accounts/data';
+import { change, dayText, type Entry, type Header, type Passenger, type Repeat, type Statement, useAgencies } from '@/accounts/data';
 import { ErrorNote, FormSelect } from '@/components/bits';
 import { useSubmit } from '@/components/dialogs';
 import { Button } from '@/components/ui/button';
@@ -13,11 +13,14 @@ import { Label } from '@/components/ui/label';
 const countries = allCountries();
 const field = (form: FormData, name: string) => String(form.get(name) ?? '').trim();
 
-function readAmount(form: FormData, currency: Currency, zeroOk = false): number {
-  const n = parseAmount(field(form, 'amount'), currency);
+function readAmount(form: FormData, currency: Currency, zeroOk = false, name = 'amount'): number {
+  const n = parseAmount(field(form, name), currency);
   if (n === null || n < 0 || (n === 0 && !zeroOk)) throw new Error(`Enter an amount in ${currency}, for example ${amountText(850_000, currency)}.`);
   return n;
 }
+
+/** An amount that may be left empty. */
+const maybeAmount = (form: FormData, currency: Currency, name: string) => (field(form, name) ? readAmount(form, currency, false, name) : null);
 
 /** Keeps one id for the same details, so pressing Save again after a lost reply never adds a second entry. */
 function useEntryId() {
@@ -30,16 +33,16 @@ function useEntryId() {
 }
 
 /** A form in a dialog. `work` returns the message to show when it is done, or nothing to stay open. */
-function FormDialog({ trigger, title, text, action, danger, work, children }: { trigger: ReactNode; title: string; text?: ReactNode; action: string; danger?: boolean; work: (form: FormData) => Promise<string | void>; children: ReactNode }) {
+export function FormDialog({ trigger, title, text, action, danger, off, work, children }: { trigger: ReactNode; title: string; text?: ReactNode; action: string; danger?: boolean; off?: boolean; work: (form: FormData) => Promise<string | void>; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent><Body {...{ title, text, action, danger, work, children }} onDone={() => setOpen(false)} /></DialogContent>
+      <DialogContent><Body {...{ title, text, action, danger, off, work, children }} onDone={() => setOpen(false)} /></DialogContent>
     </Dialog>
   );
 }
-function Body({ title, text, action, danger, work, children, onDone }: Omit<ComponentProps<typeof FormDialog>, 'trigger'> & { onDone: () => void }) {
+function Body({ title, text, action, danger, off, work, children, onDone }: Omit<ComponentProps<typeof FormDialog>, 'trigger'> & { onDone: () => void }) {
   const client = useQueryClient();
   const { error, busy, onSubmit } = useSubmit(async (form) => {
     const done = await work(form);
@@ -53,7 +56,7 @@ function Body({ title, text, action, danger, work, children, onDone }: Omit<Comp
       <DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription className={text ? undefined : 'sr-only'}>{text ?? title}</DialogDescription></DialogHeader>
       {error && <ErrorNote>{error}</ErrorNote>}
       {children}
-      <DialogFooter><DialogClose asChild><Button type="button" variant="outline">Close</Button></DialogClose><Button disabled={busy} variant={danger ? 'destructive' : 'default'}>{busy ? 'Saving…' : action}</Button></DialogFooter>
+      <DialogFooter><DialogClose asChild><Button type="button" variant="outline">Close</Button></DialogClose><Button disabled={busy || off} variant={danger ? 'destructive' : 'default'}>{busy ? 'Saving…' : action}</Button></DialogFooter>
     </form>
   );
 }
@@ -69,11 +72,26 @@ const Amount = ({ currency, value, label = 'Amount', ...props }: { currency: Cur
 const Day = ({ value, label = 'Date' }: { value?: string; label?: string }) => <Text label={label} name="date" type="date" required max={localDay()} defaultValue={value ?? localDay()} />;
 
 /** Agencies that are on, and the one already chosen. */
-function AgencySelect({ value = '' }: { value?: string }) {
+function AgencySelect({ value = '', onPick }: { value?: string; onPick?: (id: string) => void }) {
   const { data } = useAgencies();
   const shown = data?.agencies.filter((a) => a.active || a.id === value) ?? [];
   // A new key applies the chosen agency once the list has arrived.
-  return <Field label="Agency">{(id) => <FormSelect id={id} key={String(!!data)} name="agencyId" required defaultValue={value}><option value="">Choose</option>{shown.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</FormSelect>}</Field>;
+  return <Field label="Agency">{(id) => <FormSelect id={id} key={String(!!data)} name="agencyId" required defaultValue={value} onChange={(e) => onPick?.(e.target.value)}><option value="">Choose</option>{shown.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</FormSelect>}</Field>;
+}
+
+/** Agency, amount and date of a charge. The agency's usual price is filled in until someone types an amount. */
+function ChargeTerms({ currency, agencyId = '', entry }: { currency: Currency; agencyId?: string; entry?: Entry }) {
+  const { data } = useAgencies();
+  const [picked, setPicked] = useState(agencyId), [typed, setTyped] = useState(entry ? amountText(entry.debit, currency) : null);
+  const agency = data?.agencies.find((a) => a.id === picked), usual = agency?.usualPrice;
+  const shown = typed ?? (usual ? amountText(usual, currency) : ''), n = parseAmount(shown, currency) ?? 0;
+  return (
+    <>
+      <AgencySelect value={agencyId} onPick={setPicked} />
+      <Row><Text label={`Amount (${currency})`} name="amount" inputMode="decimal" autoComplete="off" required value={shown} onChange={(e) => setTyped(e.target.value)} /><Day value={entry?.date} /></Row>
+      {!entry && agency && n > 0 && overLimit(agency.balance, n, agency.creditLimit) && <p role="status" className="rounded-xl bg-warn-bg px-4 py-3 text-warn">{agency.name} will owe {money(agency.balance + n, currency)}. Its credit limit is {money(agency.creditLimit!, currency)}. You can still add the charge.</p>}
+    </>
+  );
 }
 
 /** Adds a charge, bills a passenger from the log, or corrects a charge. */
@@ -94,8 +112,7 @@ export function ChargeForm({ trigger, currency, agencyId, passenger, entry }: { 
   return (
     <FormDialog trigger={trigger} work={work} title={entry ? 'Correct visa charge' : passenger ? 'Bill passenger' : 'Add visa charge'} text={entry && 'The old values are kept in the history.'} action={entry ? 'Save correction' : repeat ? 'Yes, charge again' : 'Add visa charge'}>
       {repeat && <p role="alert" className="rounded-xl bg-warn-bg px-4 py-3 text-warn">This passport number was charged to {repeat.agency} on {dayText(repeat.date)}. Is this a second visa?</p>}
-      <AgencySelect value={agencyId ?? undefined} />
-      <Row><Amount currency={currency} value={entry?.debit} /><Day value={entry?.date} /></Row>
+      <ChargeTerms currency={currency} agencyId={agencyId} entry={entry} />
       <Text label="Passenger name" name="name" required maxLength={200} defaultValue={known?.name ?? ''} />
       <Row>
         <Text label="Passport number" name="passportNumber" required maxLength={20} defaultValue={known?.passportNumber ?? ''} />
@@ -140,11 +157,12 @@ export function CancelForm({ trigger, entry }: { trigger: ReactNode; entry: Entr
 }
 
 /** Adds an agency, or changes its name, opening balance and whether it takes new entries. */
-export function AgencyForm({ trigger, currency, agency, opening }: { trigger: ReactNode; currency: Currency; agency?: Pick<Agency, 'id' | 'name' | 'active'>; opening?: Statement['opening'] }) {
+export function AgencyForm({ trigger, currency, agency, opening }: { trigger: ReactNode; currency: Currency; agency?: Statement['agency']; opening?: Statement['opening'] }) {
   const work = async (form: FormData) => {
     const size = readAmount(form, currency, true), balance = { amount: field(form, 'side') === 'advance' && size ? -size : size, date: field(form, 'date') }, name = field(form, 'name');
-    if (!agency || !opening) { await change({ do: 'addAgency', name, opening: balance }); return 'Agency added'; }
-    await change({ do: 'changeAgency', id: agency.id, name, active: form.get('active') === 'on' });
+    const terms = { usualPrice: maybeAmount(form, currency, 'usualPrice'), creditLimit: maybeAmount(form, currency, 'creditLimit') };
+    if (!agency || !opening) { await change({ do: 'addAgency', name, ...terms, opening: balance }); return 'Agency added'; }
+    await change({ do: 'changeAgency', id: agency.id, name, active: form.get('active') === 'on', ...terms });
     if (balance.amount !== opening.amount || balance.date !== opening.date) await change({ do: 'correct', id: opening.id, set: { kind: 'opening', ...balance } });
     return 'Agency saved';
   };
@@ -156,6 +174,11 @@ export function AgencyForm({ trigger, currency, agency, opening }: { trigger: Re
         <Field label="This is">{(id) => <FormSelect id={id} name="side" defaultValue={(opening?.amount ?? 0) < 0 ? 'advance' : 'owed'}><option value="owed">Owed by the agency</option><option value="advance">Paid in advance</option></FormSelect>}</Field>
       </Row>
       <Day label="Opening balance date" value={opening?.date} />
+      <Row>
+        <Amount label="Usual visa price, optional" name="usualPrice" currency={currency} required={false} value={agency?.usualPrice ?? undefined} />
+        <Amount label="Credit limit, optional" name="creditLimit" currency={currency} required={false} value={agency?.creditLimit ?? undefined} />
+      </Row>
+      <p className="-mt-2 text-xs text-muted-foreground">The price is filled in for each new charge and can be changed. Genie warns when a charge goes over the limit.</p>
       {agency && <label className="flex items-center gap-2 font-medium"><input type="checkbox" name="active" defaultChecked={agency.active} className="size-4 accent-primary" />Can take new charges and payments</label>}
     </FormDialog>
   );

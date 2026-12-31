@@ -1,10 +1,12 @@
-import type { Profile } from '@genie/profile';
+import type { ArabicNames, Profile } from '@genie/profile';
 
 /** Values a portal can be filled from: the neutral profile + per-applicant extras + org defaults. */
 export interface FillSource {
   profile: Profile;
   extra: { email: string; phone: string; phoneCode: string };
   defaults: { applying: string; lastDest: string; residence: string };
+  /** Only once the operator has checked it. Null = Latin text everywhere. */
+  arabic?: ArabicNames | null;
 }
 
 export type MatchKind =

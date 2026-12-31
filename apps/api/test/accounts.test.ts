@@ -397,3 +397,91 @@ describe('dashboard and activity', () => {
     for (const q of ['', '?list=other', '?list=reads&page=-1']) expect((await call(logs.GET, undefined, admin, 'GET', q)).status).toBe(400);
   });
 });
+
+describe('staff and password reset', () => {
+  const staff = (token: string, body?: object) => call(body ? company.POST : company.GET, body, token, body ? 'POST' : 'GET', '?staff=1');
+  const NEXT = 'another long secret';
+  let boss = '', op = '', opId = '', bossId = '';
+  const reset = (code: string, next = NEXT) => call(password.POST, { code, next });
+  const signIn = async (who: string, pass: string) => (await call(login.POST, { email: `${who}@example.com`, password: pass }));
+  beforeAll(async () => {
+    const code = await invite();
+    boss = (await call(signup.POST, { code, ...person('sboss'), company: { name: 'Staff Co' } })).body.token;
+    op = (await call(signup.POST, { code, ...person('sop') })).body.token;
+    const { people } = (await staff(boss)).body;
+    opId = people.find((p: any) => p.email === 'sop@example.com').id; bossId = people.find((p: any) => p.email === 'sboss@example.com').id;
+  });
+
+  it('a company admin sees only their own company, and operators see nothing', async () => {
+    const { people, invites: open } = (await staff(boss)).body;
+    expect(people.map((p: any) => p.email)).toEqual(['sboss@example.com', 'sop@example.com']);
+    expect(JSON.stringify(people)).not.toMatch(/hash/i);
+    expect(open).toHaveLength(1);
+    for (const token of [op, admin]) {
+      expect((await staff(token)).body.code).toBe('NOT_ALLOWED');
+      expect((await staff(token, { do: 'resetCode', id: opId })).body.code).toBe('NOT_ALLOWED');
+    }
+    expect((await call(company.GET, undefined, undefined, 'GET', '?staff=1')).status).toBe(401);
+  });
+
+  it('their invite code brings in operators of their own company, and can be cancelled', async () => {
+    const { code } = (await staff(boss, { do: 'invite', maxUses: 2 })).body;
+    expect((await call(signup.POST, { code, ...person('invited') })).body.user).toMatchObject({ role: 'operator', org: 'Staff Co' });
+    const mine = (await staff(boss)).body.invites.find((i: any) => i.maxUses === 2);
+    expect(mine).toMatchObject({ uses: 1, hint: code.slice(-4) });
+    // Another company's admin cannot cancel it.
+    const other = (await call(signup.POST, { code: await invite(), ...person('sother'), company: { name: 'Other Staff Co' } })).body.token;
+    await staff(other, { do: 'cancelInvite', id: mine.id });
+    expect((await call(signup.POST, { code })).status).toBe(200);
+    for (const body of [{ do: 'resetCode', id: opId }, { do: 'setActive', id: opId, active: false }]) expect((await staff(other, body)).body.code).toBe('NOT_ALLOWED');
+    await staff(boss, { do: 'cancelInvite', id: mine.id });
+    expect((await call(signup.POST, { code })).body.code).toBe('INVITE_INVALID');
+    expect((await staff(boss, { do: 'invite', maxUses: 500 })).body.code).toBe('BAD_REQUEST');
+  });
+
+  it('turns operators off and on, but never another admin or themselves', async () => {
+    await staff(boss, { do: 'setActive', id: opId, active: false });
+    expect((await signIn('sop', PASSWORD)).status).toBe(401);
+    expect((await staff(boss, { do: 'resetCode', id: opId })).body.code).toBe('NOT_ALLOWED'); // someone who is off gets no code
+    await staff(boss, { do: 'setActive', id: opId, active: true });
+    expect((await signIn('sop', PASSWORD)).status).toBe(200);
+    for (const body of [{ do: 'setActive', id: bossId, active: false }, { do: 'resetCode', id: bossId }, { do: 'resetCode', id: adminId }]) expect((await staff(boss, body)).body.code).toBe('NOT_ALLOWED');
+    const log = (await call(logs.GET, undefined, admin, 'GET', '?list=changes&about=user')).body.rows;
+    expect(log[0]).toMatchObject({ action: 'user.active', subject: 'sop@example.com', actorEmail: 'sboss@example.com', company: 'Staff Co' });
+  });
+
+  it('a reset code sets a new password once, signs out every device and ends a lock', async () => {
+    const old = (await signIn('sop', PASSWORD)).body.token;
+    for (let i = 0; i < 5; i++) await signIn('sop', 'wrong');
+    expect((await signIn('sop', PASSWORD)).body.code).toBe('LOGIN_LOCKED');
+    const { code } = (await staff(boss, { do: 'resetCode', id: opId })).body;
+    expect(JSON.stringify(await testDb.select().from(schema.passwordResets))).not.toContain(code);
+    expect((await reset(code, 'short')).body.code).toBe('PASSWORD_WEAK');
+    expect((await reset('WRON-GCOD-E234')).body.code).toBe('RESET_INVALID');
+    expect((await call(company.GET, undefined, old, 'GET')).status).toBe(200); // nothing changed yet
+    const tries = await Promise.all([1, 2, 3].map(() => reset(code.toLowerCase())));
+    expect(tries.map((t) => t.body.code ?? 'ok').sort()).toEqual(['RESET_INVALID', 'RESET_INVALID', 'ok']);
+    expect(tries.find((t) => t.status === 200)!.body).toEqual({ email: 'sop@example.com' });
+    expect((await call(company.GET, undefined, old, 'GET')).body.code).toBe('SESSION_EXPIRED');
+    expect((await signIn('sop', PASSWORD)).status).toBe(401);
+    expect((await signIn('sop', NEXT)).status).toBe(200);
+  });
+
+  it('only the newest code works, and not after 24 hours or once the person is off or Galamane staff', async () => {
+    const make = async () => (await call(users.POST, { id: opId }, admin)).body.code as string;
+    const first = await make(), second = await make();
+    expect((await reset(first)).body.code).toBe('RESET_INVALID');
+    const r = schema.passwordResets, u = schema.users;
+    await testDb.update(r).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(r.userId, opId));
+    expect((await reset(second)).body.code).toBe('RESET_INVALID');
+    const third = await make();
+    for (const set of [{ active: false }, { role: 'genie_admin' as const }]) {
+      await testDb.update(u).set(set).where(eq(u.id, opId));
+      expect((await reset(third)).body.code).toBe('RESET_INVALID');
+      await testDb.update(u).set({ active: true, role: 'operator' }).where(eq(u.id, opId));
+    }
+    expect((await reset(third, 'yet another secret')).status).toBe(200);
+    expect((await call(users.POST, { id: adminId }, admin)).body.code).toBe('NOT_ALLOWED');
+    expect((await call(users.POST, { id: opId }, boss)).body.code).toBe('NOT_ALLOWED');
+  });
+});

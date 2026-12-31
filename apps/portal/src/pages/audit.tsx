@@ -18,6 +18,7 @@ function describe(c: Change): [what: string, change: string] {
     case 'company.letter': return ['Sponsor letter', LETTER[String(c.after)] ?? String(c.after)];
     case 'user.role': return ['Role', `${role(c.before)} → ${role(c.after)}`];
     case 'user.active': return ['Person access', `${onOff(c.before)} → ${onOff(c.after)}`];
+    case 'user.reset': return ['Password reset code', 'Created'];
     case 'invite.create': return ['Invite code created', `For ${plural((c.after as { maxUses: number }).maxUses, 'person', 'people')}`];
     case 'invite.cancel': { const b = c.before as { uses: number; maxUses: number }; return ['Invite code cancelled', `${b.uses} of ${b.maxUses} used`]; }
   }
@@ -38,7 +39,7 @@ export function Audit() {
   const { data, error, refetch } = useLog<Change>('changes', { page, about });
   return (
     <>
-      <PageHead title="Audit log" sub="What Genie admins changed in this portal." />
+      <PageHead title="Audit log" sub="What Genie admins changed in this portal, and what company admins changed about their staff." />
       {error && <ErrorNote retry={refetch}>{error.message}</ErrorNote>}
       <div className="mb-3"><Pick label="About" value={about} onChange={(v) => { setAbout(v); setPage(0); }} options={[['', 'All changes'], ['company', 'Companies'], ['user', 'People'], ['invite', 'Invite codes']]} /></div>
       {(data || !error) && <DataTable columns={columns} data={data?.rows} empty="No changes yet." server={{ page, pageSize: data?.pageSize ?? 50, total: data?.total ?? 0, onPage: setPage }} />}

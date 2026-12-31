@@ -25,5 +25,8 @@ export const money = (n: number, currency: Currency) =>
     minimumFractionDigits: n % 10 ** CURRENCIES[currency] ? CURRENCIES[currency] : 0, maximumFractionDigits: CURRENCIES[currency],
   }).format(major(n, currency));
 
+/** Whether a new charge takes an agency above its credit limit. No limit = never. */
+export const overLimit = (balance: number, charge: number, limit: number | null | undefined) => limit != null && balance + charge > limit;
+
 export const PAYMENT_MODES = ['Cash', 'Bank transfer', 'UPI', 'Cheque', 'Card', 'Other'] as const;
 export type PaymentMode = (typeof PAYMENT_MODES)[number];

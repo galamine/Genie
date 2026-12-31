@@ -4,7 +4,7 @@ import type { LetterLayout } from './profile.js';
 import type { AuditAction } from './schema.js';
 
 /**
- * Admin changes and their audit rows. Each function is one SQL statement, so a change can never be saved without its
+ * Admin changes and their audit rows, whether made by Galamane or by a company's own admin (lib/staff.ts). Each function is one SQL statement, so a change can never be saved without its
  * audit row (Neon over HTTP has no interactive transactions).
  */
 const json = (v: unknown) => sql`${JSON.stringify(v ?? null)}::jsonb`;
@@ -85,9 +85,21 @@ export async function createInvite(actorId: string, i: { codeHash: string; hint:
     select ${actorId}::uuid, 'invite.create', org_id, hint, ${json({ maxUses: i.maxUses })} from created`);
 }
 
-export async function cancelInvite(actorId: string, id: string) {
+/** `orgId` limits it to one company's codes. */
+export async function cancelInvite(actorId: string, id: string, orgId?: string) {
   await db().execute(sql`
-    with cancelled as (update invites set revoked_at = now() where id = ${id} and revoked_at is null returning org_id, hint, uses, max_uses)
+    with cancelled as (update invites set revoked_at = now() where id = ${id} and revoked_at is null ${orgId ? sql`and org_id = ${orgId}::uuid` : sql``} returning org_id, hint, uses, max_uses)
     insert into admin_audit (actor_id, action, org_id, subject, before)
     select ${actorId}::uuid, 'invite.cancel', org_id, hint, jsonb_build_object('uses', uses, 'maxUses', max_uses) from cancelled`);
+}
+
+/** Replaces the person's earlier reset codes. Returns false for someone who is off, unknown or Galamane staff. */
+export async function createReset(actorId: string, userId: string, r: { codeHash: string; expiresAt: Date }): Promise<boolean> {
+  const res = await db().execute(sql`
+    with target as (select id, org_id, email from users where id = ${userId}::uuid and active and role <> 'genie_admin'),
+    cleared as (delete from password_resets where user_id in (select id from target)),
+    created as (insert into password_resets (user_id, token_hash, expires_at) select id, ${r.codeHash}, ${r.expiresAt.toISOString()}::timestamptz from target)
+    insert into admin_audit (actor_id, action, org_id, subject)
+    select ${actorId}::uuid, 'user.reset', org_id, email from target returning id`);
+  return res.rows.length > 0;
 }

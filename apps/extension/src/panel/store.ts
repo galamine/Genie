@@ -4,7 +4,7 @@
  *  chrome.storage.session — the current applicant (images, extraction, edits). Cleared when the browser closes,
  *                           on "New applicant" and on logout. Survives portal reloads and panel close/reopen.
  */
-import type { CompanyDraft, ExtractResponse, FieldStatus, Profile, TripDefaults } from '@genie/profile';
+import type { ArabicNames, CompanyDraft, ExtractResponse, FieldStatus, Profile, TripDefaults } from '@genie/profile';
 import type { FieldResult } from '../portals/types';
 
 declare const __GENIE_API_URL__: string;
@@ -32,6 +32,8 @@ export interface Applicant {
   extra: { email: string; phone: string; phoneCode: string };
   fills?: Record<string, PageFill>;                          // by portal step key
   charge?: { agency: string; amount: string };               // saved to the agency's account, as shown
+  arabic?: ArabicNames | null;                               // suggested, then edited by the operator
+  arabicOk?: string;                                         // the arabicKey the operator approved
   letterOk?: string;                                         // the letterKey the operator approved
 }
 

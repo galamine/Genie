@@ -12,7 +12,7 @@ const id = sw.url().split('/')[2];
 const profile = { surname: null, givenNames: 'RAHUL KRISHNAN', sex: 'M', dateOfBirth: '1990-03-14', placeOfBirth: 'KOCHI', countryOfBirth: 'IND', nationality: 'IND', passportNumber: 'Z4821937', passportType: 'P', issuingCountry: 'IND', dateOfIssue: '2019-06-21', dateOfExpiry: '2029-06-20', placeOfIssue: 'COCHIN', motherName: 'LATHA', fatherName: 'KRISHNAN', spouseName: null, address: null, maritalStatus: 'Single' };
 const v = (r) => ({ status: 'verified', reason: r });
 const status = { surname: { status: 'flagged', reason: 'No surname printed: choose how to fill Family Name' }, givenNames: v('Matches MRZ'), sex: v('Matches MRZ'), dateOfBirth: v('MRZ check digit OK'), placeOfBirth: { status: 'review', reason: 'Page only' }, countryOfBirth: { status: 'review', reason: 'Guessed from place of birth' }, nationality: v('Matches MRZ'), passportNumber: v('MRZ check digit OK'), passportType: v('Matches MRZ'), issuingCountry: v('Matches MRZ'), dateOfIssue: { status: 'review', reason: 'Page only' }, dateOfExpiry: v('MRZ check digit OK'), placeOfIssue: { status: 'review', reason: 'Page only' }, motherName: { status: 'review', reason: 'Last page' }, fatherName: { status: 'review', reason: 'Last page' }, maritalStatus: { status: 'review', reason: 'No spouse printed' } };
-let extractCalls = 0;
+let extractCalls = 0, foreign = false;
 let letter = 'fail'; // the company's sponsor letter, or null for none
 // What the API answers when only the front page was sent.
 const frontOnly = () => {
@@ -37,6 +37,10 @@ await ctx.route('**/api/**', async (route) => {
     if (b.code === 'BAD') return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'x', code: 'INVITE_INVALID', ref: 'AA11-BB22' }) });
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b.email ? { token: 'test-token', user: { name: b.name, email: b.email, role: 'org_admin', org: b.company?.name } } : { company: b.code === 'JOIN' ? 'Blue Travel' : null }) });
   }
+  if (u.pathname.endsWith('/password') && sent().code) {
+    const ok = sent().code === 'GOOD-CODE';
+    return route.fulfill({ status: ok ? 200 : 400, contentType: 'application/json', body: JSON.stringify(ok ? { email: 'asha@example.com' } : { error: 'x', code: 'RESET_INVALID' }) });
+  }
   if (u.pathname.endsWith('/password')) {
     const ok = sent().current === 'long enough password';
     return route.fulfill({ status: ok ? 200 : 400, contentType: 'application/json', body: JSON.stringify(ok ? { token: 'new-token' } : { error: 'x', code: 'PASSWORD_WRONG' }) });
@@ -45,7 +49,7 @@ await ctx.route('**/api/**', async (route) => {
     if (letter === 'fail') return route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ letter }) });
   }
-  if (u.pathname.endsWith('/company') && u.searchParams.has('ledger')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ currency: 'INR', agencies: [{ id: 'a1', name: 'Blue Lagoon Travels', active: true }, { id: 'a2', name: 'Closed Agency', active: false }] }) });
+  if (u.pathname.endsWith('/company') && u.searchParams.has('ledger')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ currency: 'INR', agencies: [{ id: 'a1', name: 'Blue Lagoon Travels', active: true, balance: 4500000, usualPrice: 850000, creditLimit: 5000000 }, { id: 'a2', name: 'Closed Agency', active: false, balance: 0, usualPrice: null, creditLimit: null }] }) });
   if (u.pathname.endsWith('/company') && route.request().method() === 'POST') {
     const b = sent(); ledger.push(b);
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b.do === 'addCharge' && !b.repeatOk ? { saved: false, repeat: { date: '2026-12-18', agency: 'Crescent Holidays' } } : { saved: true }) });
@@ -56,12 +60,14 @@ await ctx.route('**/api/**', async (route) => {
   }
   const body = u.pathname.endsWith('/login') ? { token: 'test-token', user: { email: 'operator@example.com', role: 'operator', org: 'Test Org' } }
     : u.pathname.endsWith('/health') ? { ok: true, minExtensionVersion: '0.0.0', latestExtensionVersion: '0.1.0' }
+    : u.pathname.endsWith('/extract') && foreign ? { profile: { ...profile, surname: 'KC', nationality: 'NPL' }, status: { nationality: v('Matches MRZ') }, pages: { front: 'data_page', last: 'last_page' }, warnings: [], mrz: { present: true, checkDigitsValid: true }, arabic: { givenNames: 'راهول', surname: 'كي سي', placeOfBirth: 'كوتشي', placeOfIssue: null, motherName: 'لاثا' } }
     : u.pathname.endsWith('/extract') && !route.request().postDataBuffer()?.includes('name="last"') ? frontOnly()
     : u.pathname.endsWith('/extract') ? (extractCalls++, { profile, status, pages: { front: 'data_page', last: 'last_page' }, warnings: [], mrz: { present: true, checkDigitsValid: true }, passenger: { id: 'p1', billed: false } })
     : {};
   await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 });
 const page = await ctx.newPage();
+page.setDefaultTimeout(15_000);
 const errors = []; page.on('pageerror', (e) => errors.push(e.message));
 await page.goto(`chrome-extension://${id}/src/panel/index.html`);
 // Sign up: a wrong code, joining a company, then setting up a new one.
@@ -122,6 +128,15 @@ await page.click('button[aria-label="Back"]');
 await page.click('button[aria-label="Log out"]'); await page.click('dialog.modal button:has-text("Log out")');
 await page.waitForSelector('text=Welcome back');
 signup.companyForgotten = !(await page.evaluate(() => chrome.storage.local.get('company'))).company;
+// Forgot password: a wrong code, then a good one, and back to signing in with the email filled in.
+await page.click('text=Forgot password?');
+await page.fill('#rs-code', 'nope'); await page.fill('#rs-next', 'a fresh long secret'); await page.fill('#rs-again', 'a fresh long secret');
+await page.click('button:has-text("Save password")'); await page.waitForSelector('.error-card');
+signup.badReset = await page.locator('.error-card').innerText();
+await page.screenshot({ path: `${shots}/panel-reset.png` });
+await page.fill('#rs-code', 'GOOD-CODE'); await page.click('button:has-text("Save password")');
+await page.waitForSelector('text=Password changed');
+signup.resetEmail = await page.inputValue('input[type=email]');
 // An operator is never asked, even when the company is not complete.
 const finished = { ...orgInfo, ledger: true }; orgInfo = { ...finished, complete: false, canEdit: false };
 await page.fill('input[type=email]', 'operator@example.com');
@@ -351,7 +366,12 @@ seen.agencyChoices = await page.locator('#lg-agency option').allInnerTexts();
 await page.click('button:has-text("New applicant")');
 seen.unbilledWarning = await page.locator('dialog.modal p').innerText();
 await page.click('dialog.modal button:has-text("Cancel")');
-await page.selectOption('#lg-agency', 'a1'); await page.fill('#lg-amount', '8,500.123');
+await page.selectOption('#lg-agency', 'a1');
+seen.usualPrice = await page.inputValue('#lg-amount');
+seen.overLimit = await page.locator('.ledger .banner-warn').innerText();
+await page.locator('.ledger').scrollIntoViewIfNeeded();
+await page.screenshot({ path: `${shots}/panel-ledger-limit.png` });
+await page.fill('#lg-amount', '8,500.123');
 await page.click('button:has-text("Add visa charge")'); await page.waitForSelector('text=Some details are missing or not right');
 await page.fill('#lg-amount', '8,500');
 await page.locator('.ledger').scrollIntoViewIfNeeded();
@@ -387,6 +407,24 @@ await page.selectOption('.alert-card select[aria-label="Marital status"]', 'Sing
 seen.frontOnlyContinues = await page.locator('.dock .btn-primary').isEnabled();
 await page.click('.step:has-text("Passport")');
 seen.frontOnlyImages = await page.locator('.drop.has img').count();
+// Another nationality: Arabic is suggested, and used only once the operator ticks it.
+foreign = true;
+await page.click('button:has-text("Re-upload")');
+await page.click('dialog.modal button:has-text("Start over")');
+await page.click('button:has-text("Read passport")');
+await page.waitForSelector('.arabic');
+const tick = page.locator('.arabic input[type=checkbox]');
+await tick.check(); seen.arabicTicked = await page.locator('.arabic .chip').innerText();
+await page.fill('.arabic input[aria-label="Surname in Arabic"]', 'كَيسي 1'); await page.locator('.arabic input[aria-label="Surname in Arabic"]').blur();
+seen.arabicEdit = [await page.inputValue('.arabic input[aria-label="Surname in Arabic"]'), await tick.isChecked()];
+await page.locator('.arabic').scrollIntoViewIfNeeded();
+await page.screenshot({ path: `${shots}/panel-arabic.png` });
+await page.fill('input[placeholder="name@example.com"]', 'x@example.com'); await page.locator('input[placeholder="name@example.com"]').blur();
+await page.fill('#phone', '9876543210'); await page.locator('#phone').blur();
+await page.click('.step:has-text("Fill")');
+seen.arabicReminder = await page.locator('text=Arabic is not confirmed').count();
+await page.click('text=Check the Arabic'); await tick.check(); await page.click('.step:has-text("Fill")');
+seen.arabicReminderGone = (await page.locator('text=Arabic is not confirmed').count()) === 0;
 console.log(JSON.stringify({ signup, seen, extractCalls, flaggedBefore, flaggedAfter: await page.locator('.alert-card').count(), surname,
   storedPhone: stored.applicant?.extra.phone, storedImagesAreJpeg: stored.applicant?.images.front?.startsWith('data:image/jpeg'),
   afterReload, clearedImages: cleared.applicant?.images, errors }, null, 1));

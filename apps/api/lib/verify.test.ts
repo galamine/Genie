@@ -58,6 +58,13 @@ describe('verify', () => {
     expect(Object.values(v.status).some((s) => s?.status === 'flagged')).toBe(false);
   });
 
+  it('suggests Arabic names, except for an Indian passport and where the Latin text is missing', () => {
+    const arabic = { given_names: 'رَاهُول  كریشنان', surname: 'ناير', place_of_birth: 'Kochi', place_of_issue: 'كوتشي', mother_name: 'لاثا' };
+    expect(verify({ ...raw(), arabic }, TODAY).arabic).toBeNull();
+    expect(verify({ ...raw({ nationality_iso3: 'NPL' }, { mother_name: null }), arabic }, TODAY).arabic).toEqual({ givenNames: 'راهول كريشنان', surname: 'ناير', placeOfBirth: null, placeOfIssue: 'كوتشي', motherName: null });
+    expect(verify(raw({ nationality_iso3: 'NPL' }), TODAY).arabic).toMatchObject({ surname: null }); // the reading may leave it out
+  });
+
   it('flags a printed/MRZ passport number mismatch', () => {
     const v = verify(raw({ passport_number: 'Z4821987' }), TODAY);
     expect(v.status.passportNumber?.status).toBe('flagged');

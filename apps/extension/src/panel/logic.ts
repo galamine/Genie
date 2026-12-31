@@ -1,4 +1,4 @@
-import { dateProblem, dmyToIso, FIELD_LABELS, type ProfileKey } from '@genie/profile';
+import { ARABIC_KEYS, dateProblem, dmyToIso, FIELD_LABELS, needsArabic, type ArabicNames, type ProfileKey } from '@genie/profile';
 import { sanitize } from '../content/fill-engine';
 import { requiredExtras } from '../portals/oman-evisa';
 import type { FillSource, StepSpec } from '../portals/types';
@@ -19,9 +19,17 @@ export function effectiveStatus(a: Applicant, key: string): { status: UiStatus; 
 export const flaggedCount = (a: Applicant) => Object.keys(a.status).filter((k) => effectiveStatus(a, k)?.status === 'flagged').length;
 export const contactReady = (a: Applicant) => requiredExtras.email.test(a.extra.email) && requiredExtras.phone.test(a.extra.phone);
 
+/** The names in both scripts. An edit to either one makes a new key, so an approval never covers something else. */
+export const arabicKey = (a: Applicant) => JSON.stringify(ARABIC_KEYS.map((k) => [a.profile?.[k] ?? null, a.arabic?.[k] ?? null]));
+/** The Arabic to fill: only for passports that need it, and only what the operator approved. */
+export const approvedArabic = (a: Applicant): ArabicNames | null => (a.arabic && needsArabic(a.profile?.nationality) && a.arabicOk === arabicKey(a) ? a.arabic : null);
+
+/** There are suggestions nobody has approved yet. */
+const arabicOpen = (a: Applicant) => needsArabic(a.profile?.nationality) && !approvedArabic(a) && ARABIC_KEYS.some((k) => a.arabic?.[k]);
+
 export type View = 0 | 1 | 2; // Passport, Check, Fill
 /** The step to open on: the first one with something left to do. */
-export const startView = (a: Applicant): View => (!a.result ? 0 : flaggedCount(a) > 0 || !contactReady(a) ? 1 : 2);
+export const startView = (a: Applicant): View => (!a.result ? 0 : flaggedCount(a) > 0 || !contactReady(a) || arabicOpen(a) ? 1 : 2);
 
 /** What a page would be filled with now. Compared with a past fill to notice later edits. */
 export const pageValues = (step: StepSpec, source: FillSource) => JSON.stringify([...step.fields, ...(step.docs ?? [])].map((f) => f.value(source)));

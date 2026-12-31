@@ -5,7 +5,7 @@
  *  flagged  — mismatch, failed check digit, missing required value, or a sanity rule
  */
 import { parse as parseMrz } from 'mrz';
-import { dateProblem, type FieldStatus, type Profile, type ProfileKey } from './profile.js';
+import { cleanArabic, dateProblem, needsArabic, type ArabicNames, type FieldStatus, type Profile, type ProfileKey } from './profile.js';
 import type { RawExtraction } from './gemini.js';
 
 export interface VerifyResult {
@@ -13,6 +13,17 @@ export interface VerifyResult {
   status: Partial<Record<ProfileKey, FieldStatus>>;
   warnings: string[];
   mrz: { present: boolean; checkDigitsValid: boolean };
+  arabic: ArabicNames | null;
+}
+
+/** Suggestions only: nothing on the passport proves them, so the operator checks them before they are used. */
+function arabicOf(raw: RawExtraction, p: Profile): ArabicNames | null {
+  if (!needsArabic(p.nationality)) return null;
+  const a = raw.arabic, take = (latin: string | null, arabic: string | null | undefined) => (latin ? cleanArabic(arabic) : null);
+  return {
+    givenNames: take(p.givenNames, a?.given_names), surname: take(p.surname, a?.surname), placeOfBirth: take(p.placeOfBirth, a?.place_of_birth),
+    placeOfIssue: take(p.placeOfIssue, a?.place_of_issue), motherName: take(p.motherName, a?.mother_name),
+  };
 }
 
 const v = (reason: string): FieldStatus => ({ status: 'verified', reason });
@@ -179,5 +190,5 @@ export function verify(raw: RawExtraction, today = new Date()): VerifyResult {
   if (!types.includes('data_page')) warnings.push('No passport data page found in the uploaded images.');
   if (!sawLastPage) warnings.push("No last page (parents / address): type the mother's name and choose the marital status.");
 
-  return { profile, status, warnings, mrz: { present: mrzPresent, checkDigitsValid: allDigitsValid } };
+  return { profile, status, warnings, mrz: { present: mrzPresent, checkDigitsValid: allDigitsValid }, arabic: arabicOf(raw, profile) };
 }
