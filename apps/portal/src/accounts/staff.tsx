@@ -1,15 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
-import { Chip, Confirm, ErrorNote, PageHead } from '@/components/bits';
+import { Chip, Confirm, ErrorNote, PageBody, PageHead } from '@/components/bits';
 import { type Columns, columnsFor, DataTable } from '@/components/data-table';
 import { CodeShown, ResetDialog, useSubmit } from '@/components/dialogs';
+import { Facet, FilterBar } from '@/components/filters';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { api, type Invite, type Person, useChange } from '@/lib/api';
-import { ago, date, plural, time } from '@/lib/format';
+import { useFilters, useTab } from '@/lib/filters';
+import { ago, date, matches, plural, time } from '@/lib/format';
 
 /** The API is apps/api/lib/staff.ts. */
 type Member = Pick<Person, 'id' | 'name' | 'email' | 'role' | 'active' | 'createdAt' | 'lastRead'>;
@@ -77,14 +79,29 @@ const codeColumns: Columns<OpenInvite> = [
   codeCol.display({ id: 'cancel', header: () => <span className="sr-only">Change</span>, cell: ({ row }) => <CancelCode invite={row.original} /> }),
 ];
 
+const TABS = ['people', 'codes'] as const;
 export function Staff() {
-  const { data, error, refetch } = useStaff();
+  const { data, error, refetch } = useStaff(), tab = useTab(TABS);
+  const { values: f, set, clear, active } = useFilters('role', 'access'), [search, setSearch] = useState('');
+  const found = data?.people.filter((p) => (!f.access || p.active === (f.access === 'on')) && matches(search, p.name, p.email));
+  const shown = found?.filter((p) => !f.role || p.role === f.role);
+  const count = (role: string) => found?.filter((p) => p.role === role).length;
   return (
     <>
-      <PageHead title="Staff" sub="Galamane decides who is a company admin."><InviteForm trigger={<Button><Plus />Invite operators</Button>} /></PageHead>
-      {error && <ErrorNote retry={refetch}>{error.message}</ErrorNote>}
-      {(data || !error) && <DataTable columns={columns} data={data?.people} empty="Nobody has signed up yet." />}
-      {!!data?.invites.length && <><h2 className="mt-6 mb-3 text-base font-semibold">Open invite codes</h2><DataTable columns={codeColumns} data={data.invites} empty="" /></>}
+      <PageHead title="Staff" sub="Who works in Genie for your company. Galamane decides who is a company admin." tab={tab} tabs={[{ value: 'people', text: 'People', count: data?.people.length }, { value: 'codes', text: 'Open invite codes', count: data?.invites.length }]}>
+        <InviteForm trigger={<Button><Plus />Invite operators</Button>} />
+      </PageHead>
+      <PageBody>
+        {error && <ErrorNote retry={refetch}>{error.message}</ErrorNote>}
+        {(data || !error) && (tab === 'codes'
+          ? <DataTable columns={codeColumns} data={data?.invites} empty="No open codes. Invite an operator to make one." />
+          : <DataTable columns={columns} data={shown} empty={data?.people.length ? 'Nobody matches these filters.' : 'Nobody has signed up yet.'} bar={
+            <FilterBar views={{ label: 'Role', value: f.role, onChange: (role) => set({ role }), options: [['', 'Everyone', found?.length], ['operator', 'Operators', count('operator')], ['org_admin', 'Company admins', count('org_admin')]] }}
+              search={{ label: 'Search staff', placeholder: 'Name or email', value: search, onChange: setSearch }}
+              used={Number(!!f.access)} onClear={active || search ? () => { clear(); setSearch(''); } : undefined} count={shown && plural(shown.length, 'person', 'people')}>
+              <Facet label="Access" value={f.access} onChange={(access) => set({ access })} options={[['', 'Any'], ['on', 'On'], ['off', 'Off']]} />
+            </FilterBar>} />)}
+      </PageBody>
     </>
   );
 }

@@ -1,12 +1,14 @@
 import { KeyRound } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { Chip, Confirm, ErrorNote, PageHead, Pick, SearchBox } from '@/components/bits';
+import { Chip, Confirm, ErrorNote, PageBody, PageHead, Pick } from '@/components/bits';
 import { type Columns, columnsFor, DataTable } from '@/components/data-table';
 import { ResetDialog } from '@/components/dialogs';
+import { Facet, FilterBar } from '@/components/filters';
 import { Button } from '@/components/ui/button';
 import { api, type Person, useChange, useCompanies, usePeople } from '@/lib/api';
-import { ago, date, matches, num, time } from '@/lib/format';
+import { useFilters } from '@/lib/filters';
+import { ago, date, matches, num, plural, time } from '@/lib/format';
 
 interface PersonRow extends Person { company: string | null }
 const ROLES = [['operator', 'Operator'], ['org_admin', 'Company admin']] as const;
@@ -42,8 +44,7 @@ const columns: Columns<PersonRow> = [
   col.accessor('role', { header: 'Role', cell: ({ row }) => <RolePick person={row.original} /> }),
   col.accessor((p) => Number(p.active), { id: 'access', header: 'Access', cell: ({ row }) => <Access person={row.original} /> }),
 ];
-/** For a company's own page. */
-export const teamColumns = columns.filter((c) => c.id !== 'company');
+const teamColumns = columns.filter((c) => c.id !== 'company');
 
 export function usePersonRows() {
   const people = usePeople(), companies = useCompanies();
@@ -55,20 +56,33 @@ export function usePersonRows() {
   return { rows, error: people.error ?? companies.error, refetch: () => { void people.refetch(); void companies.refetch(); } };
 }
 
+/** People with their filters: of everyone, or on a company's page. */
+export function PeopleTable({ rows, company = false }: { rows: PersonRow[] | undefined; company?: boolean }) {
+  const { values: f, set, clear, active } = useFilters('role', 'access', 'org'), [search, setSearch] = useState('');
+  const companies = useMemo(() => [...new Map(rows?.flatMap((p) => (p.orgId && p.company ? [[p.orgId, p.company] as const] : []))).entries()].sort((a, b) => a[1].localeCompare(b[1])), [rows]);
+  const found = useMemo(() => rows?.filter((p) => (!f.access || p.active === (f.access === 'on')) && (company || !f.org || p.orgId === f.org) && matches(search, p.name, p.email, p.company)), [rows, search, f.access, f.org, company]);
+  const shown = useMemo(() => found?.filter((p) => !f.role || p.role === f.role), [found, f.role]);
+  const count = (role: string) => found?.filter((p) => p.role === role).length;
+  return (
+    <DataTable columns={company ? teamColumns : columns} data={shown} right={['readsThisMonth']} empty={rows?.length ? 'Nobody matches these filters.' : 'Nobody has signed up yet.'} bar={
+      <FilterBar views={{ label: 'Role', value: f.role, onChange: (role) => set({ role }), options: [['', 'Everyone', found?.length], ['operator', 'Operators', count('operator')], ['org_admin', 'Company admins', count('org_admin')], ...(company ? [] : [['genie_admin', 'Genie admins', count('genie_admin')] as const])] }}
+        search={{ label: 'Search people', placeholder: company ? 'Name or email' : 'Name, email or company', value: search, onChange: setSearch }}
+        used={Number(!!f.access) + Number(!!f.org)} onClear={active || search ? () => { clear(); setSearch(''); } : undefined} count={shown && plural(shown.length, 'person', 'people')}>
+        {!company && <Facet label="Company" value={f.org} onChange={(org) => set({ org })} options={[['', 'All'], ...companies]} />}
+        <Facet label="Access" value={f.access} onChange={(access) => set({ access })} options={[['', 'Any'], ['on', 'On'], ['off', 'Off']]} />
+      </FilterBar>} />
+  );
+}
+
 export function People() {
   const { rows, error, refetch } = usePersonRows();
-  const [search, setSearch] = useState(''), [role, setRole] = useState(''), [access, setAccess] = useState('');
-  const shown = useMemo(() => rows?.filter((p) => (!role || p.role === role) && (!access || p.active === (access === 'on')) && matches(search, p.name, p.email, p.company)), [rows, search, role, access]);
   return (
     <>
-      <PageHead title="People" sub={rows && `${num(rows.length)} in total`} />
-      {error && <ErrorNote retry={refetch}>{error.message}</ErrorNote>}
-      <div className="mb-3 flex flex-wrap gap-2">
-        <SearchBox placeholder="Name, email or company" aria-label="Search people" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <Pick label="Role" value={role} onChange={setRole} options={[['', 'All roles'], ...ROLES, ['genie_admin', 'Genie admin']]} />
-        <Pick label="Access" value={access} onChange={setAccess} options={[['', 'On and off'], ['on', 'On'], ['off', 'Off']]} />
-      </div>
-      {(shown || !error) && <DataTable columns={columns} data={shown} empty="Nobody matches these filters." />}
+      <PageHead title="People" sub="Everyone with a Genie login" />
+      <PageBody>
+        {error && <ErrorNote retry={refetch}>{error.message}</ErrorNote>}
+        {(rows || !error) && <PeopleTable rows={rows} />}
+      </PageBody>
     </>
   );
 }

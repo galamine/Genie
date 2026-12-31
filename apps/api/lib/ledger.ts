@@ -11,7 +11,7 @@ import { CURRENCY_CODES, MAX_AMOUNT, PAYMENT_MODES, type Profile } from './profi
  * history row (Neon over HTTP has no interactive transactions).
  */
 const { agencies, ledgerChanges, ledgerEntries: entries, ledgerSettings, orgs, passengers, users } = schema;
-const KEEP_DAYS = 90, REPEAT_DAYS = 30, PAGE = 50, MAX_IMPORT = 500;
+const KEEP_DAYS = 90, REPEAT_DAYS = 30, MAX_IMPORT = 500;
 
 /** The company's own people only. Galamane staff are refused, even when they belong to a company. */
 async function requireLedger(req: Request) {
@@ -63,7 +63,7 @@ export async function removeUnbilled() {
 const day = z.iso.date();
 const Query = z.discriminatedUnion('ledger', [
   z.object({ ledger: z.literal('agencies') }).strict(),
-  z.object({ ledger: z.literal('passengers'), page: z.coerce.number().int().min(0).max(10_000).default(0), status: z.enum(['unbilled', 'billed', 'free']).optional(), search: z.string().max(100).optional() }).strict(),
+  z.object({ ledger: z.literal('passengers'), page: z.coerce.number().int().min(0).max(10_000).default(0), size: z.coerce.number().int().min(1).max(100).default(50), status: z.enum(['unbilled', 'billed', 'free']).optional(), search: z.string().max(100).optional() }).strict(),
   z.object({ ledger: z.literal('statement'), agency: z.uuid(), from: day.optional(), to: day.optional() }).strict(),
   z.object({ ledger: z.literal('changes'), agency: z.uuid() }).strict(),
   z.object({ ledger: z.literal('settings') }).strict(),
@@ -139,11 +139,11 @@ async function listPassengers(orgId: string, q: Q<'passengers'>) {
       status: sql<'billed' | 'free' | 'unbilled'>`case when ${entries.id} is not null then 'billed' when ${passengers.noChargeAt} is not null then 'free' else 'unbilled' end`,
       agencyId: entries.agencyId, agency: agencies.name, amount: entries.amount,
     }).from(passengers).innerJoin(users, eq(users.id, passengers.createdBy)).leftJoin(entries, activeCharge).leftJoin(agencies, eq(agencies.id, entries.agencyId))
-      .where(where).orderBy(desc(passengers.createdAt), desc(passengers.id)).limit(PAGE).offset(q.page * PAGE),
+      .where(where).orderBy(desc(passengers.createdAt), desc(passengers.id)).limit(q.size).offset(q.page * q.size),
     db().select({ n: total(sql`count(*)`) }).from(passengers).leftJoin(entries, activeCharge).where(where),
     currencyOf(orgId),
   ]);
-  return { rows, total: n, pageSize: PAGE, currency };
+  return { rows, total: n, pageSize: q.size, currency };
 }
 
 /** One agency's account for a period. The screen, the PDF and the Excel file all show these same numbers. */

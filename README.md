@@ -83,7 +83,7 @@ To add a customer: portal → **New invite code** → send the code. In the exte
 
 ### Agency accounts
 
-Off for every company until you turn them on: admin portal → **Companies** → the company → **Turn on accounts**. Do that only after the company has agreed that Genie keeps each passenger's name, passport number and nationality. Then its people sign in at the API address with their extension login.
+Off for every company until you turn them on: admin portal → **Companies** → the company → **Settings** → **Turn on accounts**. Do that only after the company has agreed that Genie keeps each passenger's name, passport number and nationality. Then its people sign in at the API address with their extension login.
 
 | Page | What it is for |
 |---|---|
@@ -97,7 +97,7 @@ Off for every company until you turn them on: admin portal → **Companies** →
 - In the extension, the **Agency account** card is on the Fill step, under the portal pages.
 - Operators add charges and payments. Only the company admin corrects or cancels an entry, or changes agencies.
 - Set the currency before the first amount (the default is INR). After that it cannot be changed.
-- An agency can have a **usual visa price**, filled in for each new charge, and a **credit limit**. Going over the limit only shows a warning. The admin sets both under **Edit agency**.
+- An agency can have a **usual visa price**, filled in for each new charge, and a **credit limit**. Going over the limit only shows a warning. The admin sets both on the agency's **Details** tab.
 - "Who owes what" counts payments against the oldest charges first.
 - Moving from Excel: **Agencies** → **Import from Excel**. Download the sample there, fill in each agency with what it owes and the date of the move, and choose the file. Every row is checked first, and nothing is saved until all rows are right. Then check each balance against the sheet.
 - Passengers who were never billed are removed after 90 days. A daily Vercel cron job (`vercel.json`) does this, and so does every passport read.
@@ -110,7 +110,7 @@ No email is sent. A company admin makes a reset code for an operator on the **St
 
 Genie writes the applicant's name, nationality (in Arabic), passport number and date of birth onto the company's own signed letter. Each company has its own; without one, the operator adds the letter in the visa portal.
 
-In the admin portal, open the company and use the **Sponsor letter** card (Galamane admins only):
+In the admin portal, open the company and its **Sponsor letter** tab (Galamane admins only):
 
 1. **Add letter**: choose a JPG, PNG or PDF. For a PDF with several pages, pick the page.
 2. Drag the four sample values into their blanks, or use the arrow keys. Set the text size and the left limit, and try a long name.

@@ -1,13 +1,16 @@
 import { countryLabel, type Currency, money } from '@genie/profile';
 import { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
-import { change, type Passenger, usePassengers } from '@/accounts/data';
+import { Link } from 'react-router';
+import { change, type Passenger, useAgencies, usePassengers } from '@/accounts/data';
 import { ChargeForm } from '@/accounts/forms';
-import { Chip, ErrorNote, PageHead, Pick, SearchBox } from '@/components/bits';
+import { Chip, ErrorNote, PageBody, PageHead } from '@/components/bits';
 import { type Columns, columnsFor, DataTable } from '@/components/data-table';
+import { FilterBar } from '@/components/filters';
 import { Button } from '@/components/ui/button';
 import { useChange } from '@/lib/api';
-import { dateTime } from '@/lib/format';
+import { useFilters } from '@/lib/filters';
+import { useRows } from '@/lib/rows';
+import { dateTime, plural } from '@/lib/format';
 
 function Actions({ p, currency }: { p: Passenger; currency: Currency }) {
   const { run, busy } = useChange();
@@ -23,9 +26,10 @@ function Actions({ p, currency }: { p: Passenger; currency: Currency }) {
 
 const col = columnsFor<Passenger>();
 export function Passports() {
-  const [params, setParams] = useSearchParams(), status = params.get('status') ?? '';
-  const [search, setSearch] = useState(''), [page, setPage] = useState(0);
-  const { data, error, refetch } = usePassengers({ page, status, search: search.trim() }), currency = data?.currency ?? 'INR';
+  const { values: { status }, set, page, setPage } = useFilters('status');
+  const { data: accounts } = useAgencies();
+  const [search, setSearch] = useState('');
+  const { data, error, refetch, isPlaceholderData: stale } = usePassengers({ page, size: useRows(), status, search: search.trim() }), currency = data?.currency ?? 'INR';
   const columns = useMemo<Columns<Passenger>>(() => [
     col.accessor('createdAt', { header: 'Read', cell: ({ row: { original: p } }) => <><div>{dateTime(p.createdAt)}</div><div className="max-w-32 truncate text-xs text-muted-foreground">{p.readBy}</div></> }),
     col.accessor('name', { header: 'Passenger', cell: ({ row: { original: p } }) => <><div className="max-w-64 truncate font-semibold">{p.name ?? 'Name not read'}</div><div className="text-xs text-muted-foreground">{p.passportNumber ?? 'No number'} · {countryLabel(p.nationality) || 'No nationality'}</div></> }),
@@ -37,12 +41,13 @@ export function Passports() {
   return (
     <>
       <PageHead title="Passport log" sub="Every passport your team reads. A passenger who is never billed is removed after 90 days." />
-      {error && <ErrorNote retry={refetch}>{error.message}</ErrorNote>}
-      <div className="mb-3 flex flex-wrap gap-2">
-        <SearchBox placeholder="Name or passport number" aria-label="Search passengers" maxLength={100} value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} />
-        <Pick label="Status" value={status} onChange={(v) => { setParams(v ? { status: v } : {}); setPage(0); }} options={[['', 'All passengers'], ['unbilled', 'Not billed'], ['billed', 'Billed'], ['free', 'No charge']]} />
-      </div>
-      {(data || !error) && <DataTable columns={columns} data={data?.rows} empty={search || status ? 'No passenger matches these filters.' : 'No passports yet. They appear here when your team reads them in the extension.'} server={{ page, pageSize: data?.pageSize ?? 50, total: data?.total ?? 0, onPage: setPage }} />}
+      <PageBody>
+        {error && <ErrorNote retry={refetch}>{error.message}</ErrorNote>}
+        {(data || !error) && <DataTable columns={columns} data={data?.rows} right={['amount']} empty={search || status ? 'No passenger matches these filters.' : 'No passports yet. They appear here when your team reads them in the extension.'} server={{ page, total: data?.total ?? 0, onPage: setPage, stale }} bar={
+          <FilterBar views={{ label: 'Status', value: status, onChange: (v) => set({ status: v }), options: [['', 'All passengers'], ['unbilled', 'Not billed', accounts?.unbilled], ['billed', 'Billed'], ['free', 'No charge']] }}
+            search={{ label: 'Search passengers', placeholder: 'Name or passport number', maxLength: 100, value: search, onChange: (v) => { setSearch(v); setPage(0); } }}
+            onClear={status || search ? () => { setSearch(''); set({ status: '' }); } : undefined} count={data && plural(data.total, 'passenger')} />} />}
+      </PageBody>
     </>
   );
 }

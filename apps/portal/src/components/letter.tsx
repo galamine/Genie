@@ -19,7 +19,7 @@ const REOPEN = 'Ask operators to close and reopen Genie.';
 export function LetterCard({ company: c }: { company: Company }) {
   const { run, busy } = useChange();
   return (
-    <Card className="mb-4">
+    <Card>
       <CardHeader><CardTitle className="flex items-center gap-2">Sponsor letter{!c.letterAt && <Chip tone="warn">Letter missing</Chip>}</CardTitle></CardHeader>
       <CardContent className="flex flex-wrap items-center gap-4">
         <p className="min-w-0 flex-1 basis-80 text-muted-foreground">{c.letterAt

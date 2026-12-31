@@ -14,6 +14,7 @@ export const signedIn = () => sessionStorage.getItem(TOKEN) !== null && me() !==
 export const useSignedIn = () => useSyncExternalStore(subscribe, signedIn);
 const me = (): Me | null => { try { return JSON.parse(sessionStorage.getItem(WHO) ?? 'null'); } catch { return null; } };
 export const whoAmI = () => me()?.name || me()?.email || 'Admin';
+export const myCompany = () => me()?.org ?? null;
 /** What to show. The server checks every request by itself. */
 export const isStaff = () => me()?.role === 'genie_admin';
 export const isCompanyAdmin = () => me()?.role === 'org_admin';
@@ -79,7 +80,7 @@ export interface Change {
   id: string; createdAt: string; action: 'company.limit' | 'company.active' | 'company.ledger' | 'company.letter' | 'user.role' | 'user.active' | 'user.reset' | 'invite.create' | 'invite.cancel';
   subject: string; before: unknown; after: unknown; orgId: string | null; company: string | null; actor: string | null; actorEmail: string;
 }
-interface Paged<T> { rows: T[]; total: number; pageSize: number }
+interface Paged<T> { rows: T[]; total: number }
 
 type Params = Record<string, string | number | undefined>;
 const query = (params: Params) =>

@@ -216,3 +216,9 @@ The client's six answers were not filled in on the document we received, so our 
 Not started, because something is missing:
 - **Portal pages after Required Documents:** needs the saved pages from the client. Keep them out of git.
 - **Tax invoices:** needs the country, the tax rate and the invoice rules from the client's accountant.
+
+## Portal redesign (2026-12-31)
+- Every page has the same head: title, one line on what it is for, actions, and tabs where a page has several parts. Tabs and filters are in the address, so they can be shared, and Back works. A typed search is not, because it can be a passenger's name.
+- **One filter bar** (`components/filters.tsx`) for every list. It sits on top of its table: quick views with counts, search, labelled dropdowns, dates with ready-made periods, how many rows match, and Clear. On a phone the dropdowns are behind a **Filters** button.
+- Company page: Overview, People, Invite codes, Activity, Sponsor letter, Settings. Agency page: Statement, Corrections, Details.
+- Every list has the same pages under it (`components/pager.tsx`): which rows these are, page numbers, and 25, 50 or 100 rows, remembered in the browser. The statement too; its total is always of the whole period, and PDF and Excel always hold every entry.

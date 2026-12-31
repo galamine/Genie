@@ -5,15 +5,14 @@ import { handle, json, preflight, readQuery, requireAdmin } from '../../lib/http
 
 export const OPTIONS = preflight;
 
-const PAGE = 50;
-const page = z.coerce.number().int().min(0).max(10_000).default(0);
+const page = z.coerce.number().int().min(0).max(10_000).default(0), size = z.coerce.number().int().min(1).max(100).default(50);
 /** Two lists behind one address, because Vercel's Hobby plan allows 12 functions. */
 const Query = z.discriminatedUnion('list', [
   z.object({
-    list: z.literal('reads'), page, org: z.uuid().optional(), result: z.enum(['ok', 'failed']).optional(),
+    list: z.literal('reads'), page, size, org: z.uuid().optional(), result: z.enum(['ok', 'failed']).optional(),
     from: z.iso.datetime().optional(), to: z.iso.datetime().optional(), ref: z.string().max(200).optional(),
   }).strict(),
-  z.object({ list: z.literal('changes'), page, about: z.enum(['company', 'user', 'invite']).optional() }).strict(),
+  z.object({ list: z.literal('changes'), page, size, about: z.enum(['company', 'user', 'invite']).optional() }).strict(),
 ]);
 type Filter<L> = Extract<z.output<typeof Query>, { list: L }>;
 
@@ -44,14 +43,14 @@ async function reads(q: Filter<'reads'>) {
     db().select({
       id: e.id, createdAt: e.createdAt, ok: e.ok, error: e.error, durationMs: e.durationMs, verified: e.verified, review: e.review, flagged: e.flagged,
       portal: e.portal, orgId: e.orgId, company: orgs.name, person: users.name, email: users.email,
-    }).from(e).innerJoin(users, eq(users.id, e.userId)).leftJoin(orgs, eq(orgs.id, e.orgId)).where(where).orderBy(desc(e.createdAt), desc(e.id)).limit(PAGE).offset(q.page * PAGE),
+    }).from(e).innerJoin(users, eq(users.id, e.userId)).leftJoin(orgs, eq(orgs.id, e.orgId)).where(where).orderBy(desc(e.createdAt), desc(e.id)).limit(q.size).offset(q.page * q.size),
     db().select({ total: count() }).from(e).where(where),
   ]);
   const rows = found.map(({ error, ...r }) => {
     const [, ref = null, code = null, detail = null] = error?.match(/^\[([^\]]+)\] ([A-Z_]+)(?:: (.*))?$/) ?? [];
     return { ...r, ref, code, detail };
   });
-  return { rows, total, pageSize: PAGE };
+  return { rows, total, pageSize: q.size };
 }
 
 /** What Genie admins changed, newest first. */
@@ -60,8 +59,8 @@ async function changes(q: Filter<'changes'>) {
   const where = q.about ? like(a.action, `${q.about}.%`) : undefined;
   const [rows, [{ total }]] = await Promise.all([
     db().select({ id: a.id, createdAt: a.createdAt, action: a.action, subject: a.subject, before: a.before, after: a.after, orgId: a.orgId, company: orgs.name, actor: users.name, actorEmail: users.email })
-      .from(a).innerJoin(users, eq(users.id, a.actorId)).leftJoin(orgs, eq(orgs.id, a.orgId)).where(where).orderBy(desc(a.createdAt), desc(a.id)).limit(PAGE).offset(q.page * PAGE),
+      .from(a).innerJoin(users, eq(users.id, a.actorId)).leftJoin(orgs, eq(orgs.id, a.orgId)).where(where).orderBy(desc(a.createdAt), desc(a.id)).limit(q.size).offset(q.page * q.size),
     db().select({ total: count() }).from(a).where(where),
   ]);
-  return { rows, total, pageSize: PAGE };
+  return { rows, total, pageSize: q.size };
 }

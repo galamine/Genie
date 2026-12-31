@@ -36,6 +36,8 @@ const row = (p: Page, text: string) => p.getByRole('row').filter({ hasText: text
 const dialog = (p: Page) => p.getByRole('dialog');
 const submit = async (p: Page, name: string) => { await dialog(p).getByRole('button', { name, exact: true }).click(); await dialog(p).waitFor({ state: 'detached' }); };
 const go = (p: Page, name: RegExp) => p.getByRole('link', { name }).first().click();
+const view = (p: Page, name: string) => p.locator('main [role=group] button').filter({ hasText: new RegExp(`^${name}`) }).click();
+const tab = (p: Page, name: string) => p.locator('main nav').getByRole('link', { name: new RegExp(`^${name}`) }).click();
 const shot = (p: Page, name: string) => p.screenshot({ path: join(shots, `accounts-${name}.png`), fullPage: true });
 const balance = (p: Page, text: string) => p.getByTestId('balance').filter({ hasText: text }).waitFor();
 
@@ -52,7 +54,7 @@ await dialog(early).getByLabel('How many people can use it').fill('3');
 await button(early, 'Create code').click();
 await early.getByTestId('code').waitFor();
 await button(early, 'Done').click();
-await row(early, '0 of 3').waitFor();
+await tab(early, 'Open invite codes'); await row(early, '0 of 3').waitFor(); await tab(early, 'People');
 seen.adminRowButtons = await row(early, 'admin@example.com').getByRole('button').count();
 await row(early, 'operator@example.com').getByRole('button', { name: 'Turn off' }).click();
 await early.getByRole('alertdialog').getByRole('button', { name: 'Turn off' }).click();
@@ -72,6 +74,7 @@ await refused.locator('#again').fill('a brand new secret'); await button(refused
 seen.afterReset = [await refused.getByRole('status').innerText(), await refused.locator('#email').inputValue()];
 const staff = await signIn('staff@example.com');
 await go(staff, /^Companies/); await staff.getByRole('link', { name: 'Gulf Visa Services' }).click();
+await tab(staff, 'Settings');
 await button(staff, 'Turn on accounts').click();
 await staff.getByRole('alertdialog').getByRole('button', { name: 'Turn on' }).click();
 await button(staff, 'Turn off accounts').waitFor();
@@ -103,7 +106,7 @@ await submit(admin, 'Add agency');
 
 // The operator bills from the passport log: nothing is typed twice.
 const page = await signIn('operator@example.com', 'a brand new secret');
-await page.getByText('3 passengers are not billed yet').click();
+await page.getByRole('link', { name: 'Bill them' }).click();
 await row(page, 'TEST PASSENGER THREE').getByRole('button', { name: 'No charge' }).click();
 await row(page, 'TEST PASSENGER THREE').waitFor({ state: 'detached' });
 for (const [who, amount] of [['ONE', '8500'], ['TWO', '8,500']]) {
@@ -114,7 +117,7 @@ for (const [who, amount] of [['ONE', '8500'], ['TWO', '8,500']]) {
   await submit(page, 'Add visa charge');
 }
 await page.getByText('No passenger matches').waitFor();
-await page.getByRole('combobox', { name: 'Status' }).click(); await page.getByRole('option', { name: 'All passengers' }).click();
+await view(page, 'All passengers');
 await row(page, 'Billed').first().waitFor();
 seen.log = (await page.locator('tbody tr').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
 await shot(page, 'log');
@@ -149,31 +152,37 @@ await row(admin, 'TEST PASSENGER TWO').getByRole('button', { name: 'Cancel' }).c
 await dialog(admin).getByLabel('Reason').fill('Wrong passenger');
 await submit(admin, 'Cancel entry');
 await balance(admin, '₹9,250.75');
-await admin.getByLabel('Show cancelled').check();
+await admin.getByRole('button', { name: 'Show cancelled' }).click();
 await row(admin, 'Reason: Wrong passenger').waitFor();
 await admin.locator('[data-sonner-toast]').first().waitFor({ state: 'detached' });
 await shot(admin, 'statement');
-await button(admin, 'Corrections').click();
-await dialog(admin).getByText('Reason: Wrong passenger').waitFor();
-seen.corrections = (await dialog(admin).locator('li').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').replace(/ · .*/, ''));
+await tab(admin, 'Corrections');
+await admin.getByText('Reason: Wrong passenger').waitFor();
+seen.corrections = (await admin.locator('main li').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').replace(/ · .*/, ''));
 await shot(admin, 'corrections');
-await admin.keyboard.press('Escape');
+await tab(admin, 'Statement');
+await admin.getByTestId('balance').waitFor();
 
 // The files carry the numbers on the screen.
 const save = async (name: string) => { const wait = admin.waitForEvent('download'); await button(admin, name).click(); const d = await wait; await d.saveAs(join(shots, `statement.${name === 'PDF' ? 'pdf' : 'xlsx'}`)); return d.suggestedFilename(); };
 seen.files = [await save('PDF'), await save('Excel')];
 seen.totals = (await admin.locator('tbody tr').last().innerText()).trim().split(/\s+/);
-await admin.getByLabel('From').fill(day(-1));
+await button(admin, 'Dates: All dates').click();
+await admin.getByLabel('From').fill(day(-1)); await admin.keyboard.press('Escape');
 await row(admin, 'Balance before this period').waitFor();
 seen.period = [(await row(admin, 'Balance before this period').innerText()).trim().split(/\t/).at(-1), await admin.getByTestId('balance').innerText()];
-await button(admin, 'Show all dates').click();
+await shot(admin, 'period');
+await button(admin, 'Clear filters').click();
 await row(admin, 'Balance before this period').waitFor({ state: 'detached' });
 
 // Editing the agency: the opening balance becomes an advance.
+await tab(admin, 'Details');
 await button(admin, 'Edit agency').click();
 seen.openingShown = await dialog(admin).getByLabel(/Opening balance \(/).inputValue();
 await dialog(admin).getByLabel('This is').selectOption('advance');
 await submit(admin, 'Save');
+await shot(admin, 'details');
+await tab(admin, 'Statement');
 await balance(admin, '₹6,249.75');
 await go(admin, /^Agencies/);
 await admin.getByTestId('total').filter({ hasText: '₹6,249.75' }).waitFor();
@@ -203,10 +212,12 @@ await submit(admin, 'Import 1 agency');
 
 // A usual price fills itself in, and going over the limit is a warning only.
 await admin.getByRole('link', { name: 'Sample Travels A' }).click();
+await tab(admin, 'Details');
 await button(admin, 'Edit agency').click();
 await dialog(admin).getByLabel('Usual visa price, optional').fill('9,000'); await dialog(admin).getByLabel('Credit limit, optional').fill('50000');
 await shot(admin, 'terms');
 await submit(admin, 'Save');
+await tab(admin, 'Statement');
 await button(admin, 'Add charge').click();
 await dialog(admin).getByLabel('Passenger name').fill('TEST PASSENGER FOUR'); await dialog(admin).getByLabel('Passport number').fill('X0000004'); await dialog(admin).getByLabel('Nationality').selectOption('IND');
 seen.prefilled = await dialog(admin).getByLabel(/^Amount/).inputValue();
@@ -236,19 +247,30 @@ await admin.waitForTimeout(3000); // the notices close
 await shot(admin, 'owing');
 const file = async (name: string) => { const d = admin.waitForEvent('download'); await button(admin, 'Excel').click(); await (await d).saveAs(join(shots, name)); return (await d).suggestedFilename(); };
 seen.reportFiles = [await file('owing.xlsx')];
-await button(admin, 'Monthly summary').click(); await row(admin, 'Omar').waitFor();
+await tab(admin, 'Monthly summary'); await row(admin, 'Omar').waitFor();
 seen.month = (await admin.locator('tbody tr').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
 await shot(admin, 'month');
 (seen.reportFiles as string[]).push(await file('month.xlsx'));
 
+// A statement with more than one page
+const lagoon = (await db.select().from(schema.agencies)).find((a) => a.name === 'Blue Lagoon Travels')!;
+await db.insert(schema.ledgerEntries).values(Array.from({ length: 60 }, (_, i) => ({ orgId: org.id, agencyId: lagoon.id, kind: 'charge' as const, amount: 100, date: day(0), passengerName: `PAGE TEST ${i + 1}`, passportNumber: `X1${String(i).padStart(6, '0')}`, nationality: 'IND', createdBy: op.id })));
+await admin.goto(`${url}/#/agencies/${lagoon.id}`); await admin.reload();
+await admin.getByText(/^1–25 of 6\d$/).waitFor();
+seen.firstPage = await admin.locator('tbody tr').count(); // 25 and the total
+await button(admin, 'Next page').click(); await admin.getByText(/^26–50 of 6\d$/).waitFor();
+seen.pageTotal = (await admin.locator('tbody tr').last().innerText()).replace(/\s+/g, ' ');
+await admin.reload(); await admin.getByText(/^26–50 of 6\d$/).waitFor();
+await shot(admin, 'pages');
+
 // Phone
 await page.setViewportSize({ width: 390, height: 844 });
 seen.phoneOverflow = [];
-for (const path of ['', 'passports', 'reports', 'reports?show=month']) {
+for (const path of ['', 'passports', 'reports', 'reports?tab=month']) {
   await page.goto(`${url}/#/${path}`); await page.locator('tbody tr').first().waitFor(); await page.waitForTimeout(200);
   (seen.phoneOverflow as boolean[]).push(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth));
 }
-await page.goto(`${url}/#/`); await page.getByRole('link', { name: 'Blue Lagoon Travels' }).click(); await page.getByTestId('balance').waitFor(); await page.waitForTimeout(200);
+await page.goto(`${url}/#/`); await page.getByRole('link', { name: 'Blue Lagoon Travels' }).click(); await page.reload(); await page.getByText('Page 1 of 3').waitFor(); await page.waitForTimeout(200);
 (seen.phoneOverflow as boolean[]).push(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth));
 await shot(page, 'phone');
 console.log(JSON.stringify({ seen, errors }, null, 1));

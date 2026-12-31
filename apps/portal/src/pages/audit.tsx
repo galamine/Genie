@@ -1,6 +1,8 @@
-import { useState } from 'react';
 import { Link } from 'react-router';
-import { ErrorNote, PageHead, Pick } from '@/components/bits';
+import { ErrorNote, PageBody, PageHead } from '@/components/bits';
+import { FilterBar } from '@/components/filters';
+import { useFilters } from '@/lib/filters';
+import { useRows } from '@/lib/rows';
 import { type Columns, columnsFor, DataTable } from '@/components/data-table';
 import { type Change, useLog } from '@/lib/api';
 import { dateTime, num, plural } from '@/lib/format';
@@ -29,20 +31,22 @@ const columns: Columns<Change> = [
   col.accessor('createdAt', { header: 'When', cell: (c) => dateTime(c.getValue()) }),
   col.accessor('actorEmail', { header: 'Who', cell: ({ row: { original: c } }) => <span title={c.actorEmail}>{c.actor || c.actorEmail}</span> }),
   col.display({ id: 'what', header: 'What', cell: ({ row }) => <span className="font-semibold">{describe(row.original)[0]}</span> }),
-  col.accessor('subject', { header: 'Of', cell: ({ row: { original: c } }) => <span className="block max-w-48 truncate">{c.action.startsWith('invite') ? <>Ends in <code>{c.subject}</code></> : c.subject}</span> }),
+  col.accessor('subject', { header: 'Of', cell: ({ row: { original: c } }) => <span className="block max-w-40 truncate">{c.action.startsWith('invite') ? <>Ends in <code>{c.subject}</code></> : c.subject}</span> }),
   col.display({ id: 'change', header: 'Change', cell: ({ row }) => describe(row.original)[1] }),
-  col.accessor('company', { header: 'Company', cell: ({ row: { original: c } }) => (c.orgId ? <Link className="block max-w-40 truncate hover:underline" to={`/companies/${c.orgId}`}>{c.company}</Link> : 'New company') }),
+  col.accessor('company', { header: 'Company', cell: ({ row: { original: c } }) => (c.orgId ? <Link className="block max-w-32 truncate hover:underline" to={`/companies/${c.orgId}`}>{c.company}</Link> : 'New company') }),
 ];
 
 export function Audit() {
-  const [about, setAbout] = useState(''), [page, setPage] = useState(0);
-  const { data, error, refetch } = useLog<Change>('changes', { page, about });
+  const { values: { about }, set, page, setPage } = useFilters('about');
+  const { data, error, refetch, isPlaceholderData: stale } = useLog<Change>('changes', { page, size: useRows(), about });
   return (
     <>
       <PageHead title="Audit log" sub="What Genie admins changed in this portal, and what company admins changed about their staff." />
-      {error && <ErrorNote retry={refetch}>{error.message}</ErrorNote>}
-      <div className="mb-3"><Pick label="About" value={about} onChange={(v) => { setAbout(v); setPage(0); }} options={[['', 'All changes'], ['company', 'Companies'], ['user', 'People'], ['invite', 'Invite codes']]} /></div>
-      {(data || !error) && <DataTable columns={columns} data={data?.rows} empty="No changes yet." server={{ page, pageSize: data?.pageSize ?? 50, total: data?.total ?? 0, onPage: setPage }} />}
+      <PageBody>
+        {error && <ErrorNote retry={refetch}>{error.message}</ErrorNote>}
+        {(data || !error) && <DataTable columns={columns} data={data?.rows} empty="No changes yet." server={{ page, total: data?.total ?? 0, onPage: setPage, stale }} bar={
+          <FilterBar views={{ label: 'About', value: about, onChange: (v) => set({ about: v }), options: [['', 'All changes'], ['company', 'Companies'], ['user', 'People'], ['invite', 'Invite codes']] }} count={data && plural(data.total, 'change')} />} />}
+      </PageBody>
     </>
   );
 }
