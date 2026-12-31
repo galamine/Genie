@@ -65,7 +65,13 @@ The **admin portal** is the home page of the API address. A Genie admin sees the
 
 "Needs attention" lists: a company at 80% of its limit or more; over 20% of reads failed in 24 hours (5 reads or more); a company with no reads for 7 days; and a visa portal field that failed in over 20% of fills in 7 days (5 fills or more). The numbers are at the top of `apps/api/api/admin/stats.ts`.
 
-Make someone a Genie admin (their password stays the same). This can only be done with database access:
+Add a Genie admin. They need no company; add `--org "Company name"` if they will also use the extension with a sponsor letter. The password is printed **once**. If the email already exists, this gives it a new password:
+
+```powershell
+node --env-file=apps/api/.env --import tsx apps/api/scripts/user-add.ts --email admin@example.com --role genie_admin
+```
+
+Make an existing person a Genie admin (their password stays the same). Both can only be done with database access:
 
 ```powershell
 node --env-file=apps/api/.env --import tsx apps/api/scripts/user-role.ts --email admin@example.com --role genie_admin
