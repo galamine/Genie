@@ -17,6 +17,7 @@ describe('money', () => {
   });
   it('shows amounts', () => {
     expect([money(850_000, 'INR'), money(850_050, 'INR'), money(12_345_600, 'INR'), plain(money(8_125, 'OMR'))]).toEqual(['₹8,500', '₹8,500.50', '₹1,23,456', 'OMR 8.125']);
+    expect([money(850_000, 'INR', true), plain(money(151_000, 'OMR', true)), money(0, 'INR', true)]).toEqual(['₹8,500.00', 'OMR 151.000', '₹0.00']);
     expect([amountText(850_000, 'INR'), amountText(850_050, 'INR'), amountText(100_000, 'INR')]).toEqual(['8500', '8500.50', '1000']);
   });
   it('names countries, and leaves passport-only codes alone', () => {

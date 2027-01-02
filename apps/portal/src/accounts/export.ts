@@ -30,7 +30,7 @@ export async function downloadPdf(s: Statement) {
     pdfMake.addVirtualFileSystem({ 'arabic.ttf': normal, 'arabic-bold.ttf': strong });
     pdfMake.addFonts({ Roboto: ROBOTO, Arabic: { normal: 'arabic.ttf', bold: 'arabic-bold.ttf' } });
   }
-  const { header: h, totals } = s, sum = (n: number) => money(n, h.currency), right = (text: string, bold = false): TableCell => ({ text, bold, alignment: 'right', noWrap: true });
+  const { header: h, totals } = s, sum = (n: number) => money(n, h.currency, true), right = (text: string, bold = false): TableCell => ({ text, bold, alignment: 'right', noWrap: true });
   const head = (text: string, alignment: 'left' | 'right' = 'left'): TableCell => ({ text, alignment, bold: true, color: '#63636e', fontSize: 8 });
   const lines: TableCell[][] = counted(s).map((r) => {
     const { title, name, detail } = describe(r);
@@ -46,12 +46,15 @@ export async function downloadPdf(s: Statement) {
       ...(s.from ? [['', '', { text: 'Balance before this period' }, '', '', right(sum(s.broughtForward))] as TableCell[]] : []),
       ...lines,
       ['', '', { text: 'Total', bold: true }, right(sum(totals.debit), true), right(sum(totals.credit), true), right(sum(totals.balance), true)],
-    ] }, layout: { hLineWidth: (i) => (i === 0 ? 0 : 0.5), vLineWidth: () => 0, hLineColor: () => '#dedee4', paddingTop: () => 6, paddingBottom: () => 6, paddingLeft: () => 4, paddingRight: () => 4 } },
-    { text: `${totals.balance < 0 ? 'Advance' : 'Amount due'}: ${sum(Math.abs(totals.balance))}`, alignment: 'right', bold: true, fontSize: 13, margin: [0, 14, 4, 0] },
-    ...(h.bankDetails ? [{ unbreakable: true, margin: [0, 18, 0, 0] as [number, number, number, number], stack: [{ text: 'Bank details', bold: true }, { text: pdfText(h.bankDetails) }] }] : []),
+    ] }, layout: { hLineWidth: (i) => (i === 0 ? 0 : 0.5), vLineWidth: () => 0, hLineColor: () => '#dedee4', paddingTop: () => 3, paddingBottom: () => 2, paddingLeft: () => 4, paddingRight: () => 4 } },
+    // Side by side and kept together, so the bank details never end up alone on a page.
+    { unbreakable: true, margin: [4, 12, 4, 0], stack: [{ columnGap: 24, columns: [
+      { width: '*', stack: h.bankDetails ? [{ text: 'Bank details', bold: true }, { text: pdfText(h.bankDetails) }] : [] },
+      { width: 'auto', text: `${totals.balance < 0 ? 'Advance' : 'Amount due'}: ${sum(Math.abs(totals.balance))}`, alignment: 'right', bold: true, fontSize: 13 },
+    ] }] },
   ];
   await pdfMake.createPdf({
-    pageSize: 'A4', pageMargins: [36, 36, 36, 48], defaultStyle: { fontSize: 9, lineHeight: 1.2 }, info: { title: `Statement: ${s.agency.name}`, author: h.company }, content,
+    pageSize: 'A4', pageMargins: [36, 36, 36, 48], defaultStyle: { fontSize: 9, lineHeight: 1.1 }, info: { title: `Statement: ${s.agency.name}`, author: h.company }, content,
     footer: (page, pages) => ({ text: pdfText(`${s.agency.name} · Page ${page} of ${pages}`), alignment: 'center', color: '#63636e', fontSize: 8, margin: [0, 16, 0, 0] }),
   }).download(fileName(s, 'pdf'));
 }
