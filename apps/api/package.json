@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vercel dev",
     "typecheck": "tsc -p .",
-    "db:push": "drizzle-kit push",
+    "db:push": "drizzle-kit push && tsx --env-file-if-exists=.env scripts/number-charges.ts",
     "user:add": "tsx --env-file-if-exists=.env scripts/user-add.ts",
     "extract:sample": "tsx --env-file-if-exists=.env scripts/extract-sample.ts"
   },

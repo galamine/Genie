@@ -4,7 +4,7 @@ import { Download, Pencil, Plus } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useParams } from 'react-router';
 import { toast } from 'sonner';
-import { type Correction, dayText, describe, type Entry, type Statement, useCorrections, useStatement } from '@/accounts/data';
+import { type Correction, dayText, describe, type Entry, invoiceText, type Statement, useCorrections, useStatement } from '@/accounts/data';
 import { downloadExcel, downloadPdf } from '@/accounts/export';
 import { AgencyForm, CancelForm, ChargeForm, PaymentForm } from '@/accounts/forms';
 import { Chip, Details, ErrorNote, PageBody, PageHead, Stat, Stats } from '@/components/bits';
@@ -20,7 +20,7 @@ import { useFilters, useTab } from '@/lib/filters';
 import { dateTime, plural } from '@/lib/format';
 import { useRows } from '@/lib/rows';
 
-const NAMES: Record<string, string> = { agency: 'Agency', amount: 'Amount', date: 'Date', name: 'Name', passportNumber: 'Passport number', nationality: 'Nationality', mode: 'Mode', note: 'Note', active: 'Takes new entries', usualPrice: 'Usual price', creditLimit: 'Credit limit' };
+const NAMES: Record<string, string> = { agency: 'Agency', amount: 'Amount', date: 'Date', name: 'Name', passportNumber: 'Passport number', nationality: 'Nationality', visaType: 'Visa type', mode: 'Mode', note: 'Note', active: 'Takes new entries', usualPrice: 'Usual price', creditLimit: 'Credit limit' };
 const KINDS: Record<string, string> = { charge: 'Visa charge', payment: 'Payment', opening: 'Opening balance' };
 
 function CorrectionRow({ c, currency }: { c: Correction; currency: Currency }) {
@@ -51,14 +51,16 @@ function FileButton({ label, make }: { label: string; make: () => Promise<void> 
 }
 
 function EntryRow({ e, s, tools }: { e: Entry; s: Statement; tools: boolean }) {
-  const { currency } = s.header, [title, detail] = describe(e), off = e.cancelReason !== null;
+  const { currency } = s.header, { title, name, detail } = describe(e), off = e.cancelReason !== null;
   const sum = (n: number) => (n ? money(n, currency) : '');
   const edit = { currency, entry: e, agencyId: s.agency.id, trigger: <Button size="sm" variant="ghost">Correct</Button> };
   return (
     <TableRow className={cn(off && 'text-muted-foreground')}>
       <TableCell className="align-top">{dayText(e.date)}</TableCell>
+      <TableCell className="align-top">{invoiceText(e.invoiceNumber)}</TableCell>
       <TableCell className="min-w-56 whitespace-normal">
         <span className={cn('font-medium', off && 'line-through')}>{title}</span>{off && <> <Chip tone="bad">Cancelled</Chip></>}
+        {name && <div className={cn(off && 'line-through')}>{name}</div>}
         <div className="text-xs text-muted-foreground">{[detail, off && `Reason: ${e.cancelReason}`, `added by ${e.addedBy}`].filter(Boolean).join(' · ')}</div>
       </TableCell>
       {[e.debit, e.credit].map((n, i) => <TableCell key={i} className={cn('text-right align-top', off && 'line-through')}>{sum(n)}</TableCell>)}
@@ -73,7 +75,7 @@ function Entries({ s, stale }: { s: Statement; stale: boolean }) {
   const { values: { from, to, cancelled }, set, clear, active, page, setPage } = useFilters('from', 'to', 'cancelled');
   const admin = isCompanyAdmin(), size = useRows();
   const { currency } = s.header, { totals } = s, rows = s.rows.filter((r) => cancelled || r.cancelReason === null);
-  const line = (text: ReactNode, cells: ReactNode[], bold = false) => <TableRow className={cn('hover:bg-transparent', bold && 'font-semibold')}><TableCell /><TableCell>{text}</TableCell>{cells.map((c, i) => <TableCell key={i} className="text-right">{c}</TableCell>)}{admin && <TableCell />}</TableRow>;
+  const line = (text: ReactNode, cells: ReactNode[], bold = false) => <TableRow className={cn('hover:bg-transparent', bold && 'font-semibold')}><TableCell /><TableCell /><TableCell>{text}</TableCell>{cells.map((c, i) => <TableCell key={i} className="text-right">{c}</TableCell>)}{admin && <TableCell />}</TableRow>;
   return (
     <TableFrame stale={stale} page={page} total={rows.length} onPage={setPage} bar={
       <FilterBar used={Number(!!(from || to)) + Number(!!cancelled)} onClear={active ? clear : undefined} count={plural(rows.length, 'entry', 'entries')}
@@ -83,11 +85,11 @@ function Entries({ s, stale }: { s: Statement; stale: boolean }) {
         <Toggle label="Show cancelled" on={!!cancelled} onChange={(on) => set({ cancelled: on ? 'yes' : '' })} />
       </FilterBar>}>
       <Table>
-        <TableHeader><TableRow className="hover:bg-transparent"><TableHead>Date</TableHead><TableHead>Description</TableHead>{['Debit (+)', 'Credit (−)', 'Balance'].map((h) => <TableHead key={h} className="text-right">{h}</TableHead>)}{admin && <TableHead><span className="sr-only">Change</span></TableHead>}</TableRow></TableHeader>
+        <TableHeader><TableRow className="hover:bg-transparent"><TableHead>Date</TableHead><TableHead>Invoice no.</TableHead><TableHead>Description</TableHead>{['Debit (+)', 'Credit (−)', 'Balance'].map((h) => <TableHead key={h} className="text-right">{h}</TableHead>)}{admin && <TableHead><span className="sr-only">Change</span></TableHead>}</TableRow></TableHeader>
         <TableBody>
           {s.from && !page && line('Balance before this period', ['', '', money(s.broughtForward, currency)])}
           {rows.slice(page * size, (page + 1) * size).map((e) => <EntryRow key={e.id} e={e} s={s} tools={admin} />)}
-          {!rows.length && <TableRow className="hover:bg-transparent"><TableCell colSpan={admin ? 6 : 5} className="py-10 text-center text-muted-foreground">No entries{(from || to) && ' in this period'}.</TableCell></TableRow>}
+          {!rows.length && <TableRow className="hover:bg-transparent"><TableCell colSpan={admin ? 7 : 6} className="py-10 text-center text-muted-foreground">No entries{(from || to) && ' in this period'}.</TableCell></TableRow>}
           {line(rows.length > size ? 'Total of all pages' : 'Total', [totals.debit, totals.credit, totals.balance].map((n) => money(n, currency)), true)}
         </TableBody>
       </Table>

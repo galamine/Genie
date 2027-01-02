@@ -18,15 +18,19 @@ const major = (n: number, currency: Currency) => n / 10 ** CURRENCIES[currency];
 export const amountText = (n: number, currency: Currency) => major(n, currency).toFixed(CURRENCIES[currency]).replace(/\.0+$/, '');
 /** For a spreadsheet cell. */
 export const amountNumber = major;
-/** "₹8,500". Whole amounts are shown without decimals. */
-export const money = (n: number, currency: Currency) =>
+/** "₹8,500". Whole amounts are shown without decimals, unless `decimals` asks for them, as in a column of amounts. */
+export const money = (n: number, currency: Currency, decimals = false) =>
   new Intl.NumberFormat(currency === 'INR' ? 'en-IN' : 'en-US', {
     style: 'currency', currency, currencyDisplay: currency === 'USD' ? 'symbol' : 'narrowSymbol',
-    minimumFractionDigits: n % 10 ** CURRENCIES[currency] ? CURRENCIES[currency] : 0, maximumFractionDigits: CURRENCIES[currency],
+    minimumFractionDigits: decimals || n % 10 ** CURRENCIES[currency] ? CURRENCIES[currency] : 0, maximumFractionDigits: CURRENCIES[currency],
   }).format(major(n, currency));
 
 /** Whether a new charge takes an agency above its credit limit. No limit = never. */
 export const overLimit = (balance: number, charge: number, limit: number | null | undefined) => limit != null && balance + charge > limit;
+
+/** What a charge is for, as the statement says it. The first one is chosen for a new charge. */
+export const VISA_TYPES = ['Oman 10 days visa', 'Oman 30 days visa', 'Other visa'] as const;
+export type VisaType = (typeof VISA_TYPES)[number];
 
 export const PAYMENT_MODES = ['Cash', 'Bank transfer', 'UPI', 'Cheque', 'Card', 'Other'] as const;
 export type PaymentMode = (typeof PAYMENT_MODES)[number];

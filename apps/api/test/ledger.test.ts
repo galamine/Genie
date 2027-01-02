@@ -116,6 +116,50 @@ describe('who can use the accounts', () => {
   });
 });
 
+describe('invoice numbers and visa types', () => {
+  const rows = async (id: string) => (await get(`statement&agency=${id}`)).rows as { id: string; visaType: string | null; invoiceNumber: number | null }[];
+
+  it('gives each charge the next number of the company, once, and keeps it after a correction', async () => {
+    const id = await newAgency('Numbers'), other = await newAgency('Numbers 2');
+    const a = charge(id, { visaType: 'Oman 10 days visa' }), b = charge(other), c = charge(id);
+    for (const x of [a, a, b]) expect((await post(operator, x)).body).toEqual({ saved: true }); // a is sent twice
+    await post(operator, payment(id)); await post(operator, c);
+    const [first, paid, last] = await rows(id), [middle] = await rows(other);
+    expect([middle.invoiceNumber! - first.invoiceNumber!, last.invoiceNumber! - first.invoiceNumber!, paid.invoiceNumber]).toEqual([1, 2, null]);
+    expect([first.visaType, middle.visaType]).toEqual(['Oman 10 days visa', null]);
+    const set = { kind: 'charge', agencyId: id, amount: 1, date: day(), name: 'A', passportNumber: 'B', nationality: 'IND' };
+    await post(admin, { do: 'correct', id: a.id, set }); // a page from before visa types leaves it as it is
+    expect((await rows(id))[0]).toMatchObject({ visaType: 'Oman 10 days visa', invoiceNumber: first.invoiceNumber });
+    await post(admin, { do: 'correct', id: a.id, set: { ...set, visaType: 'Oman 30 days visa' } });
+    expect((await rows(id))[0]).toMatchObject({ visaType: 'Oman 30 days visa', invoiceNumber: first.invoiceNumber });
+    expect((await get(`changes&agency=${id}`)).rows[0]).toMatchObject({ before: { visaType: 'Oman 10 days visa' }, after: { visaType: 'Oman 30 days visa' } });
+    expect((await post(operator, charge(id, { visaType: 'Moon visa' }))).status).toBe(400);
+  });
+
+  it('a refused charge uses no number, and charges at the same time get different ones', async () => {
+    const id = await newAgency('Together'), off = await newAgency('Switched off');
+    await post(admin, { do: 'changeAgency', ...noTerms, id: off, name: 'Switched off', active: false });
+    await post(operator, charge(id));
+    expect((await post(operator, charge(off))).body.code).toBe('AGENCY_GONE');
+    await Promise.all([1, 2, 3].map(() => post(operator, charge(id))));
+    const got = (await rows(id)).map((r) => r.invoiceNumber!).sort((x, y) => x - y);
+    expect(got.map((x) => x - got[0])).toEqual([0, 1, 2, 3]);
+  });
+
+  it('numbers old charges once, oldest first, and goes on from there', async () => {
+    const id = await newAgency('Old charges'), old = [charge(id), charge(id)];
+    for (const c of old) await post(operator, c);
+    const { numberOldCharges } = await import('../lib/ledger.js');
+    expect(await numberOldCharges()).toBe(0);
+    await testDb.update(schema.ledgerEntries).set({ invoiceNumber: null }).where(eq(schema.ledgerEntries.agencyId, id));
+    expect(await numberOldCharges()).toBe(2);
+    await post(operator, charge(id));
+    const got = await rows(id);
+    expect(got.map((r) => r.id).slice(0, 2)).toEqual(old.map((c) => c.id));
+    expect(got.map((r) => r.invoiceNumber! - got[0].invoiceNumber!)).toEqual([0, 1, 2]);
+  });
+});
+
 describe('balances and statements', () => {
   it('follows the example: two visas at 8,500, a payment of 10,000, balance 7,000', async () => {
     const id = await newAgency('Example');

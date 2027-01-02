@@ -38,7 +38,7 @@ export interface Agency { id: string; name: string; active: boolean; balance: nu
 export interface Repeat { date: string; agency: string }
 interface Passenger { name: string; passportNumber: string; nationality: string }
 export const agencies = (apiUrl: string, token: string) => call<{ currency: Currency; agencies: Agency[] }>(apiUrl, '/api/company?ledger=agencies', { token });
-export const addCharge = (apiUrl: string, token: string, c: Passenger & { id: string; passengerId: string | null; agencyId: string; amount: number; date: string; repeatOk: boolean }) =>
+export const addCharge = (apiUrl: string, token: string, c: Passenger & { id: string; passengerId: string | null; agencyId: string; amount: number; date: string; visaType: string; repeatOk: boolean }) =>
   call<{ saved: true } | { saved: false; repeat: Repeat }>(apiUrl, '/api/company', sendJson('POST', { do: 'addCharge', ...c }, token));
 /** Keeps the passport log in step with the operator's edits. Not worth an error: the charge carries the final details. */
 export const updatePassenger = (apiUrl: string, token: string, id: string, p: Passenger) =>
